@@ -5,8 +5,9 @@ package system
 //   - reverse DNS (PTR) and whether each name resolves back (forward-confirmed)
 //   - location and network from the local geo databases
 //   - RDAP (the registry's "whois"): address block, owner, abuse contact
-//   - three downloaded lists, checked locally: Spamhaus DROP, FireHOL
-//     level 1, Tor exit nodes (refreshed daily with the geo databases)
+//   - four downloaded lists, checked locally: Spamhaus DROP, FireHOL
+//     level 1, NetAPI attackers, Tor exit nodes (refreshed daily with the
+//     geo databases)
 //
 // On a click only (each sends the address to that service):
 //   - GreyNoise Community: Internet-wide scanner or not, benign or malicious
@@ -46,6 +47,8 @@ var sdnRepLists = []sdnRepList{
 		"Address blocks hijacked or leased by spammers and cyber-criminals: no legitimate traffic comes from them"},
 	{"firehol-level1", "FireHOL level 1", "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset",
 		"Attacks, malware, botnet command servers and hijacked blocks seen in the last days (several lists merged)"},
+	{"netapi-attackers", "NetAPI attackers", "https://netapi.com/api2/netapi-compromised-ips.txt",
+		"Attacked NetAPI's honeypot sensors in the last 48 hours: brute force on SSH, RDP and databases, web exploit attempts, login guessing"},
 	{"tor-exit", "Tor exit node", "https://check.torproject.org/torbulkexitlist",
 		"A Tor exit node: the real sender is hidden behind the Tor network"},
 }
