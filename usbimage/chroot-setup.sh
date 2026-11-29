@@ -272,6 +272,13 @@ printf '127.0.0.1\tlocalhost\n127.0.1.1\tznas\n\n::1\t\tlocalhost ip6-localhost 
 passwd -l root
 mkdir -p /etc/ssh/sshd_config.d
 printf 'PermitRootLogin yes\n' > /etc/ssh/sshd_config.d/10-zfsnas.conf
+# systemd >= 256's ssh generator: inside a VM it opens an extra sshd listener on
+# AF_VSOCK (plus an AF_UNIX one) and prints "Try contacting this VM's SSH server
+# via 'ssh vsock%<CID>' from host" on the console login screen. The appliance
+# is reached over the LAN (portal SSH-access card), so mask the generator: no
+# vsock/unix sshd sockets and no confusing banner line next to ours.
+mkdir -p /etc/systemd/system-generators
+ln -sf /dev/null /etc/systemd/system-generators/systemd-ssh-generator
 
 # ---- networking: ifupdown, not netplan -------------------------------------
 # The appliance ships the SAME shape the portal's netplan→ifupdown migration
