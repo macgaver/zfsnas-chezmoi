@@ -601,6 +601,14 @@ func zfsPoolDiskNames() map[string]bool {
 		if isVdev {
 			continue
 		}
+		// A member ZFS can no longer see (pulled or dead disk) keeps its old
+		// path in zpool status. Its kernel name may already belong to the
+		// replacement disk in the same bay, so it must not mark that disk in use.
+		if state == "REMOVED" || state == "UNAVAIL" || state == "FAULTED" {
+			if _, err := os.Stat(name); err != nil {
+				continue
+			}
+		}
 		real := resolveDevPath(name)
 		base := diskBaseName(filepath.Base(real))
 		// Skip anything that still looks like an unresolved UUID.

@@ -12638,8 +12638,8 @@ Select the Console tab to load.</pre>
       <div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:16px;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
           <div style="display:flex;align-items:center;gap:8px;">
-            <span style="font-size:13px;font-weight:700;color:var(--text-1);">RAIDZ</span>
-            <span style="font-size:11px;padding:2px 7px;border-radius:20px;background:rgba(48,209,88,0.15);color:#30d158;font-weight:600;">mirror</span>
+            <span style="font-size:13px;font-weight:700;color:var(--text-1);">Mirror</span>
+            <span style="font-size:11px;padding:2px 7px;border-radius:20px;background:rgba(48,209,88,0.15);color:#30d158;font-weight:600;">RAID1</span>
           </div>
           <span style="font-size:11px;color:var(--text-3);">Min 2 disks · ~50% usable</span>
         </div>
@@ -28120,8 +28120,10 @@ async function loadSchedLocalReplDatasets(selectedPath) {
       sel.value = '__new__';
       customEl.style.display = '';
       customEl.value = selectedPath.startsWith(pool + '/') ? selectedPath.slice(pool.length + 1) : selectedPath;
-    } else if (srcIsZvol && !selectedPath) {
-      // For zvols with no existing destination: auto-select new and pre-fill with source leaf name.
+    } else if (!selectedPath) {
+      // No destination chosen yet: never default to an unrelated existing
+      // dataset (the replication would overwrite it); propose a new one named
+      // after the source instead.
       sel.value = '__new__';
       customEl.style.display = '';
       customEl.value = srcLeaf;
@@ -28182,7 +28184,9 @@ async function openEditSchedule(i) {
   document.getElementById('sched-hour').value       = p.hour ?? 2;
   document.getElementById('sched-minute').value     = p.minute ?? 0;
   document.getElementById('sched-weekday').value    = p.weekday ?? 0;
-  document.getElementById('sched-dom').value        = p.day_of_month ?? 1;
+  // day_of_month is 0 for every non-monthly policy; the hidden field has min=1,
+  // and an invalid hidden field silently blocks the form submit (Save did nothing).
+  document.getElementById('sched-dom').value        = p.day_of_month || 1;
   document.getElementById('sched-enabled').checked  = !!p.enabled;
   document.getElementById('sched-recursive').checked = !!p.recursive;
   document.getElementById('sched-alert').classList.add('hidden');

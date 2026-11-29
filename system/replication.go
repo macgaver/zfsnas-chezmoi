@@ -104,7 +104,7 @@ func RunReplication(task *config.ReplicationTask, send func(string), existingSna
 			`sudo zfs list -H -t snapshot -r -o name %s 2>/dev/null | xargs -r sudo zfs destroy`,
 			task.RemoteDataset,
 		)
-		if out, cleanErr := exec.Command("ssh", "-o", "BatchMode=yes", sshTarget, cleanCmd).CombinedOutput(); cleanErr != nil {
+		if out, cleanErr := exec.Command("ssh", append(replicationSSHOpts(), sshTarget, cleanCmd)...).CombinedOutput(); cleanErr != nil {
 			if msg := strings.TrimSpace(string(out)); msg != "" {
 				send("Warning: remote cleanup: " + msg)
 			}
@@ -117,7 +117,7 @@ func RunReplication(task *config.ReplicationTask, send func(string), existingSna
 	// Use two separate commands piped together via os.Pipe — no sh -c.
 	// StrictHostKeyChecking is intentionally omitted so SSH validates the host key.
 	zfsSendCmd := exec.Command("sudo", append([]string{"zfs"}, sendArgs...)...)
-	sshCmd := exec.Command("ssh", "-o", "BatchMode=yes", sshTarget, receiveCmd)
+	sshCmd := exec.Command("ssh", append(replicationSSHOpts(), sshTarget, receiveCmd)...)
 
 	// Wire zfs-send stdout → ssh stdin via an OS pipe.
 	dataR, dataW, pipeErr := os.Pipe()
@@ -195,4 +195,18 @@ func RunReplication(task *config.ReplicationTask, send func(string), existingSna
 	}
 
 	return snapSuffix, nil
+}
+
+// replicationSSHOpts are the ssh options for scheduled replication. A target
+// seen for the first time (typically an InterLink peer picked in a snapshot
+// policy) is trusted on first use, like the other InterLink transfers
+// (sshHostKeyOpts with no pinned keys); a host whose key later changes is
+// still refused. Without it the very first run failed with "Host key
+// verification failed" and the user had to run ssh-keyscan by hand.
+func replicationSSHOpts() []string {
+	opts := []string{"-o", "BatchMode=yes"}
+	for _, o := range sshHostKeyOpts("") {
+		opts = append(opts, "-o", o)
+	}
+	return opts
 }

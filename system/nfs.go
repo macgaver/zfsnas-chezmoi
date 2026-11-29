@@ -3,12 +3,14 @@ package system
 import (
 	"encoding/json"
 	"fmt"
+	"hash/crc32"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 )
 
 const (
@@ -45,6 +47,35 @@ type NFSShare struct {
 	// Disabled = true omits the share from /etc/exports so it is not accessible,
 	// without deleting its configuration.
 	Disabled bool `json:"disabled,omitempty"`
+
+	// fsid is set at export time (never stored) for paths the kernel cannot
+	// identify on its own, such as a MergerFS (FUSE) mount: exportfs refuses
+	// those without an explicit fsid=.
+	fsid string
+}
+
+// fuseSuperMagic is FUSE_SUPER_MAGIC from linux/magic.h (MergerFS mounts).
+const fuseSuperMagic = 0x65735546
+
+// nfsFSIDFor returns the fsid= value to export path with, or "" when the
+// filesystem has a stable UUID the kernel already uses (ZFS, ext4…).
+func nfsFSIDFor(path string) string {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(path, &st); err != nil || int64(st.Type) != fuseSuperMagic {
+		return ""
+	}
+	return nfsStableFSID(path)
+}
+
+// nfsStableFSID derives a fixed, non-zero fsid from the path, so the value
+// survives restarts (clients keep their file handles) and never collides with
+// fsid=0, which means the NFSv4 pseudo-root.
+func nfsStableFSID(path string) string {
+	v := crc32.ChecksumIEEE([]byte(filepath.Clean(path))) & 0x7fffffff
+	if v == 0 {
+		v = 1
+	}
+	return fmt.Sprint(v)
 }
 
 func nfsSharesPath(configDir string) string {
@@ -93,6 +124,7 @@ func applyExports(shares []NFSShare) error {
 			sb.WriteString("# " + s.Comment + "\n")
 		}
 		s.Normalize()
+		s.fsid = nfsFSIDFor(s.Path)
 		var parts []string
 		for _, c := range s.Clients {
 			parts = append(parts, fmt.Sprintf("%s(%s)", c.Host, nfsOpts(s, c)))
@@ -234,6 +266,9 @@ func nfsOpts(s NFSShare, c NFSClientRule) string {
 	}
 	if s.CrossMnt {
 		opts = append(opts, "crossmnt")
+	}
+	if s.fsid != "" {
+		opts = append(opts, "fsid="+s.fsid)
 	}
 	return strings.Join(opts, ",")
 }

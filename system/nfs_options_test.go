@@ -122,3 +122,22 @@ func TestNFSUnitsRunning(t *testing.T) {
 		}
 	}
 }
+
+func TestNFSFSIDOption(t *testing.T) {
+	s := NFSShare{Path: "/mnt/media", Sync: true, NoSubtreeCheck: true, Clients: []NFSClientRule{{Host: "192.168.2.0/24", ReadOnly: true}}}
+	s.Normalize()
+	if got := nfsOpts(s, s.Clients[0]); strings.Contains(got, "fsid=") {
+		t.Errorf("fsid added without a FUSE path: %s", got)
+	}
+	s.fsid = nfsStableFSID("/mnt/media")
+	got := nfsOpts(s, s.Clients[0])
+	if !strings.HasSuffix(got, ",fsid="+s.fsid) || s.fsid == "0" || s.fsid == "" {
+		t.Errorf("fsid missing or zero: %s", got)
+	}
+	if nfsStableFSID("/mnt/media/") != nfsStableFSID("/mnt/media") {
+		t.Error("fsid must not depend on a trailing slash")
+	}
+	if nfsStableFSID("/mnt/media") == nfsStableFSID("/mnt/films") {
+		t.Error("different paths should get different fsids")
+	}
+}
