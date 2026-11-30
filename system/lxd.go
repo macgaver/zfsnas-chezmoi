@@ -8360,6 +8360,9 @@ func CloneLXDFromSnapshot(sourceName, snapName, newName, description, targetPool
 	if out, err := exec.Command("incus", args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("%s", strings.TrimSpace(string(out)))
 	}
+	if err := cloneAttachedBlockVolumes(sourceName, snapName, newName, targetPool); err != nil {
+		return err
+	}
 	if description != "" {
 		body, _ := json.Marshal(map[string]string{"description": description})
 		// Ignore errors — the clone already exists; description is cosmetic.
@@ -8381,6 +8384,9 @@ func CloneLXDInstance(sourceName, newName, description, targetPool string) error
 	args = append(args, sourceName, newName)
 	if out, err := exec.Command("incus", args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("%s", strings.TrimSpace(string(out)))
+	}
+	if err := cloneAttachedBlockVolumes(sourceName, "", newName, targetPool); err != nil {
+		return err
 	}
 	if description != "" {
 		body, _ := json.Marshal(map[string]string{"description": description})
