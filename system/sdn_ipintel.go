@@ -497,8 +497,8 @@ func SDNIPInfoFor(a netip.Addr) SDNIPInfo {
 	wg.Add(2)
 	go func() { defer wg.Done(); info.PTR, info.PTRError = sdnPTR(a) }()
 	go func() { defer wg.Done(); info.RDAP, info.RDAPError = sdnRDAP(a) }()
-	if st := SDNTrafficStatusNow(); st.StatsDir != "" {
-		hits, lists := sdnRepCheck(SDNRepDir(SDNGeoDir(st.StatsDir)), a)
+	if rd := RepDirInUse(); rd != "" {
+		hits, lists := sdnRepCheck(rd, a)
 		if hits != nil {
 			info.Lists = hits
 		}

@@ -121,7 +121,12 @@ func safeName(s string) string {
 // sdnLocalFiles are the firewall files that describe THIS machine's runtime
 // (pre-SDN capture, pending countdown, revert point, the admin's draft) —
 // only the confirmed firewall config travels in a backup.
-var sdnLocalFiles = map[string]bool{"sdn/state.json": true, "sdn/pending.json": true, "sdn/revert.json": true, "sdn/draft.json": true, "sdn/ids-state.json": true, "sdn/restored.json": true}
+var sdnLocalFiles = map[string]bool{"sdn/state.json": true, "sdn/pending.json": true, "sdn/revert.json": true, "sdn/draft.json": true, "sdn/ids-state.json": true, "sdn/restored.json": true,
+	// Web Proxy runtime of the source machine: its live nginx generation and
+	// its temporary bans. The config, certificates (no re-issue, no rate
+	// limit) and encrypted credentials do travel; the watchdog rebuilds the
+	// proxy container from them on the restored machine.
+	"webproxy/state.json": true, "webproxy/bans.json": true, "webproxy/sessions.json": true}
 
 func buildBackup(opts backup.ExportOptions) (backup.Manifest, map[string][]byte, error) {
 	files, err := collectConfigFiles(config.Dir(), opts)

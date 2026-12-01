@@ -110,6 +110,9 @@ func NewRouter(staticFS fs.FS, readFile func(string) ([]byte, error), appCfg *co
 	// Gzip text responses (the ~1.5 MB SPA, CSS, API JSON) for clients that
 	// accept it — the main win for the portal over a slow remote VPN.
 	r.Use(GzipResponses)
+	// Portal-owned infrastructure instances (the Web Proxy container) are
+	// read-only from Compute: only the Web Proxy page changes them.
+	r.Use(GuardSystemInstances)
 
 	// --- Static assets ---
 	r.PathPrefix("/static/").Handler(
@@ -675,6 +678,9 @@ func NewRouter(staticFS fs.FS, readFile func(string) ([]byte, error), appCfg *co
 	// Everything that changes the router: admin only.
 	fwView := func(h http.Handler) http.Handler { return RequireAuth(RequireFirewallView(h)) }
 	fwAdmin := func(h http.Handler) http.Handler { return RequireAuth(RequireAdmin(h)) }
+	// --- Web Proxy (PLANS/plan-web-proxy-acme.md) ---
+	wpAuthStatic = staticFS // the login page's backdrop and QR script
+	RegisterWebProxy(r, appCfg.ConfigDir, appCfg.Port)
 	r.Handle("/api/sdn/status", fwView(HandleSDNStatus(appCfg))).Methods("GET")
 	r.Handle("/api/sdn/config", fwView(HandleSDNGetConfig(appCfg))).Methods("GET")
 	r.Handle("/api/sdn/draft", fwView(HandleSDNGetDraft(appCfg))).Methods("GET")
@@ -907,6 +913,17 @@ func NewRouter(staticFS fs.FS, readFile func(string) ([]byte, error), appCfg *co
 		RequireAuth(RequireAdmin(http.HandlerFunc(HandleUploadCert(appCfg))))).Methods("POST")
 	r.Handle("/api/certs/restart",
 		RequireAuth(RequireAdmin(http.HandlerFunc(HandleCertRestart(appCfg))))).Methods("POST")
+	r.Handle("/api/certs/acme-options",
+		RequireAuth(RequireAdmin(http.HandlerFunc(HandlePortalACMEOptions(appCfg))))).Methods("GET")
+	r.Handle("/api/certs/acme-use",
+		RequireAuth(RequireAdmin(http.HandlerFunc(HandlePortalACMEUse(appCfg))))).Methods("POST")
+	// Server-to-server (HMAC): portal certificates from a peer's Web Proxy,
+	// and certificate changes announced by a peer.
+	r.HandleFunc("/api/interlink/wp-portal/options", HandleWPPortalOptions(appCfg)).Methods("POST")
+	r.HandleFunc("/api/interlink/wp-portal/request", HandleWPPortalRequest(appCfg)).Methods("POST")
+	r.HandleFunc("/api/interlink/wp-portal/fetch", HandleWPPortalFetch(appCfg)).Methods("POST")
+	r.HandleFunc("/api/interlink/tls-announce", HandleTLSAnnounce(appCfg)).Methods("POST")
+	StartPortalACMESync(appCfg)
 	r.Handle("/api/certs/{name}/export",
 		RequireAuth(RequireAdmin(http.HandlerFunc(HandleExportCert(appCfg))))).Methods("GET")
 	r.Handle("/api/certs/{name}/activate",

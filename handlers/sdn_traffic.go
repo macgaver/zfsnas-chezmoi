@@ -76,8 +76,8 @@ func sdnTrafficLimit(n int) int {
 func HandleSDNTrafficStatus(w http.ResponseWriter, r *http.Request) {
 	st := system.SDNTrafficStatusNow()
 	att := "IP geolocation by DB-IP.com (CC BY 4.0)"
-	if st.StatsDir != "" {
-		att = system.SDNGeoAttribution(system.SDNGeoDir(st.StatsDir))
+	if gd := system.GeoDirInUse(); gd != "" {
+		att = system.SDNGeoAttribution(gd)
 	}
 	resp := map[string]any{"status": st, "attribution": att}
 	if g := system.SDNGeo(); g != nil {
@@ -154,10 +154,9 @@ func HandleSDNKillConnection(w http.ResponseWriter, r *http.Request) {
 // HandleSDNGeoUpdate — POST /api/sdn/geodb/update (download now)
 func HandleSDNGeoUpdate(appCfg *config.AppConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		st := system.SDNTrafficStatusNow()
-		dir := system.SDNGeoDir(st.StatsDir)
-		if st.StatsDir == "" {
-			jsonErr(w, http.StatusConflict, "the traffic collector is not running")
+		dir := system.GeoDirInUse()
+		if dir == "" {
+			jsonErr(w, http.StatusConflict, "no statistics directory: the traffic collector and the Web Proxy are both off")
 			return
 		}
 		err := system.SDNUpdateGeoDB(dir, time.Now())
@@ -173,11 +172,9 @@ func HandleSDNGeoUpdate(appCfg *config.AppConfig) http.HandlerFunc {
 // sdnGeoProviderView is the location database choice without the key.
 func sdnGeoProviderView() map[string]any {
 	p := system.SDNGeoProviderLoad()
-	st := system.SDNTrafficStatusNow()
 	out := map[string]any{"provider": p.Provider, "account_id": p.AccountID, "key_set": p.LicenseKey != "",
 		"configured": p.MaxMindConfigured(), "job": system.SDNGeoJobNow(), "in_use": "dbip"}
-	if st.StatsDir != "" {
-		dir := system.SDNGeoDir(st.StatsDir)
+	if dir := system.GeoDirInUse(); dir != "" {
 		out["in_use"], out["files"] = system.SDNGeoSource(dir), system.SDNGeoDBStatus(dir)
 	}
 	return out
@@ -242,8 +239,7 @@ func HandleSDNGeoProviderSet(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if st := system.SDNTrafficStatusNow(); st.StatsDir != "" {
-		dir := system.SDNGeoDir(st.StatsDir)
+	if dir := system.GeoDirInUse(); dir != "" {
 		system.SDNSetGeoDir(dir)      // back to DB-IP at once, or GeoLite2 if already there
 		system.SDNGeoUpdateAsync(dir) // fetch what the choice lacks
 	}

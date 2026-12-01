@@ -790,7 +790,9 @@ func RenderDNS(c *Config, paths DNSPaths) string {
 	} else {
 		b.WriteString("log-facility=-\n")
 	}
-	b.WriteString("domain-needed\nbogus-priv\nno-hosts\ncache-size=1000\n")
+	// a name with an address on several networks (the Web Proxy's) is
+	// answered with the address on the asking network
+	b.WriteString("domain-needed\nbogus-priv\nno-hosts\nlocalise-queries\ncache-size=1000\n")
 	if c.DNS.Blocking() {
 		fmt.Fprintf(&b, "addn-hosts=%s\n", paths.Blocklist)
 	}

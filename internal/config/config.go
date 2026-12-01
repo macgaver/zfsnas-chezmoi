@@ -352,7 +352,20 @@ type LinkedServer struct {
 	LinkedBy       string    `json:"linked_by"`     // admin username who created the link
 	LinkedAt       time.Time `json:"linked_at"`
 	TLSFingerprint string    `json:"tls_fingerprint,omitempty"` // SHA-256 hex of peer TLS cert (TOFU pin)
+	// TLSFingerprintAlt: the peer's previous certificates, still accepted
+	// after it announced a new one (a renewal must never break the link).
+	TLSFingerprintAlt []string `json:"tls_fingerprint_alt,omitempty"`
 	LXDTrusted     bool      `json:"lxd_trusted,omitempty"`     // true once LXD cert exchange completed successfully
+}
+
+// PortalACMECert is the portal certificate managed through a Web Proxy.
+type PortalACMECert struct {
+	FQDN     string    `json:"fqdn"`          // e.g. "znas40.example.com"
+	Via      string    `json:"via,omitempty"` // "" = this server's Web Proxy; else the InterLink link ID
+	CertName string    `json:"cert_name"`     // file stem in config/certs/
+	Since    time.Time `json:"since"`
+	Checked  time.Time `json:"checked,omitempty"`
+	Error    string    `json:"error,omitempty"` // last refresh problem
 }
 
 // VersionCacheEntry holds the last fetched GitHub release check result,
@@ -433,6 +446,10 @@ type AppConfig struct {
 	DiskPower                DiskPowerConfig          `json:"disk_power,omitempty"`
 	SystemPower              SystemPowerConfig        `json:"system_power,omitempty"`
 	ActiveCertName           string                   `json:"active_cert_name,omitempty"`
+	// PortalACME: the active certificate is a Let's Encrypt one obtained
+	// through a Web Proxy (this server's or an InterLink peer's) and kept
+	// up to date automatically.
+	PortalACME *PortalACMECert `json:"portal_acme,omitempty"`
 	PendingCertRestart       bool                     `json:"pending_cert_restart,omitempty"`
 	SudoersHardeningEnabled  bool                     `json:"sudoers_hardening_enabled,omitempty"`
 	SudoersSilencedLines     []string                 `json:"sudoers_silenced_lines,omitempty"`

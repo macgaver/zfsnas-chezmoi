@@ -29,7 +29,7 @@ import (
 type AutoGroupDef struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
-	Source string `json:"source"` // "firewall" | "ids"
+	Source string `json:"source"` // "firewall" | "ids" | "webproxy"
 	About  string `json:"about"`
 	// Use: "from" — addresses that attack (use as source on WAN rules);
 	// "to" — servers inside never need to reach (use as destination).
@@ -48,6 +48,8 @@ var AutoGroupCatalog = []AutoGroupDef{
 		About: "Several lists merged: attacks, malware, botnet control servers and hijacked blocks seen in the last days."},
 	{ID: "fw-tor-exit", Name: "Tor exit nodes", Source: "firewall", Use: "from", RepList: "tor-exit",
 		About: "Exit points of the Tor network: the real sender is hidden behind them."},
+	{ID: "wp-blocked", Name: "Web Proxy: blocked addresses", Source: "webproxy", Use: "from",
+		About: "Addresses the Web Proxy blocked (automatically after failed logins or probing, or by hand). Block them on your WAN to keep them away from everything, not only the web addresses."},
 
 	{ID: "ids-et-compromised", Name: "Compromised hosts", Source: "ids", Use: "from", MsgRe: regexp.MustCompile(`^ET COMPROMISED `),
 		About: "Hosts known to be compromised or hostile (ET Open, category compromised)."},

@@ -202,6 +202,60 @@ Need the Firewall view permission. Session cookie only (internal API).
 
 When the gateway is not monitored, `monitored` is `false` and there are no figures: monitoring is turned on per gateway in Firewall → Routing (and applied).
 
+### Web Proxy — web addresses, certificates, access report
+
+Reads: admin, read-only, or standard users with the Firewall view permission. Writes: admin only. Session cookie (internal API). The Web Proxy is an optional feature: while it is disabled every endpoint below answers `409` except `status`, `enable`, `disable` and `jobs`. Every change saves `config/webproxy.json` and returns a `job_id`; follow it with `GET /api/webproxy/jobs/{id}` (`log`, `warnings`, `done`, `error`). Validation errors are `400` with `fields: [{path, message}]`.
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/webproxy/status` | Configuration (password hashes removed; `config.enabled` = feature enabled), proxy container state, live generation, certificates, DNS providers, home networks, `virt_enabled`. |
+| `POST` | `/api/webproxy/enable` | `{pool}`: enable the optional feature (needs VMs & Containers), keep logs on `<pool>/znas-webproxy`, create the proxy container. |
+| `POST` | `/api/webproxy/disable` | Disable the feature: stop the proxy container. Settings, certificates and logs are kept. |
+| `PUT` | `/api/webproxy/settings` | `{stats_dir, retention_days, keep_query, weekly_digest, auto_update, acme_email, acme_staging, acme_directory, acme_roots_pem, local_dns, listen_ips, listen_ifaces, https_port, http_port}` — any subset. `listen_ips`: addresses of this server the proxy listens on; `listen_ifaces`: Firewall internet interfaces (interface forwards, dynamic addresses/PPPoE); both empty = the main address. `https_port`/`http_port` (default 443/80) may not be the portal's port. `local_dns`: `[{interface, ip}]`, Firewall networks (interface ids where its DNS answers) whose DNS answers the web addresses with `ip` (one of this server's addresses there); refused without the Firewall feature or its DNS server. `weekly_digest`: e-mail every Monday morning to the e-mail alert recipients (e-mail only, not the other channels). |
+| `POST` | `/api/webproxy/digest/send` | E-mail the summary of the last 7 days now to the e-mail alert recipients. `502` with the reason when e-mail is not set up or the SMTP server refuses. `GET /api/webproxy/status` has `email_ready`. |
+| `POST` | `/api/webproxy/stats-location` | `{pool}`: keep logs and location databases on dataset `<pool>/znas-webproxy`. |
+| `POST` | `/api/webproxy/domains` | Add or replace a domain: `{name, challenge: "dns01"\|"http01", dns_provider, wildcard, challenge_alias, public_https_port, public_http_port, behind_cloudflare, cloudflare_only, credentials: {…}}`. Credentials are stored encrypted and never returned. `challenge_alias` (optional): the name `_acme-challenge.<name>` is a CNAME to, written through `dns_provider` (DNS host without an API). Providers: duckdns, cloudflare, desec, gandi, ovh, porkbun, digitalocean, hetzner, route53, dynu, linode, vultr, rfc2136. |
+| `POST` | `/api/webproxy/domains/test` | Same body: creates and removes a test TXT record with the provider. |
+| `DELETE` | `/api/webproxy/domains/{name}` | Refused while an address uses it. |
+| `POST` | `/api/webproxy/hosts` | Add (`id` empty) or update a web address: `{fqdn, aliases, target: {kind: "app"\|"service"\|"instance"\|"portal"\|"url", ref, scheme, addr, port}, group, block_reputation, options: {max_body_mb, timeout_s, hsts, disable_websocket, disable_chunked, force_http11, headers: [{name, value, secret, value_set}]}, enabled}`. New addresses default to group `home`. `headers`: sent to the app, replacing the proxy's own of the same name; values may use `$host`, `$http_host`, `$remote_addr`, `$remote_port`, `$proxy_add_x_forwarded_for`, `$scheme`, `$request_uri`, `$uri`, `$server_port`, `$server_name`, `$ssl_server_name`, `$http_<header>` and `$znas_user` (signed-in proxy user, never a visitor-supplied name). Secret values are returned empty with `value_set: true`; sending one back that way keeps the stored value. |
+| `DELETE` | `/api/webproxy/hosts/{id}` | |
+| `GET` | `/api/webproxy/targets` | What an address can go to: discovered services, running VMs/containers, the portal. |
+| `POST` | `/api/webproxy/targets/test` | `{scheme, addr, port}` → `{ok, status, title, ms}`. |
+| `POST` | `/api/webproxy/groups` | Add/update an access group: `{id, name, entries: [{action: "allow"\|"auth"\|"form"\|"deny", kind: "ip"\|"subnet"\|"country"\|"lan"\|"fwgroup", value, label}]}`. Entries are read in order and the **first match decides**: `allow` lets in, `auth` asks for a proxy user with the browser's Basic Auth prompt, `form` shows a login page (session cookie for 7 days, optional 2FA), `deny` refuses; no match is refused. At least one `allow`, `auth` or `form`; a group uses `auth` or `form`, not both; at most 64 entries. Built-ins `home` and `all` cannot be changed. Older `{allow, deny}` bodies are still accepted (converted: every deny first, then every allow), and a host's old `require_login` becomes a `<group>-login` copy whose allow entries are `auth`. |
+| `DELETE` | `/api/webproxy/groups/{id}?move_to=home` | Addresses using it move to `move_to`. |
+| `POST` | `/api/webproxy/groups/test` | `{group, ip}` → `{allowed, action, entry, reason}`: `action` is `allow`, `auth`, `form`, `deny` or `""` (nothing matched), `entry` the deciding entry's index (-1 when none). |
+| `GET` | `/api/webproxy/countries` | Country list for access groups: `[["CA","Canada"], …]` (built in; no Firewall needed). |
+| `GET` | `/api/webproxy/fwgroups` | Firewall host groups and auto groups usable in access groups. |
+| `POST` | `/api/webproxy/users` | Add/update a proxy user (Basic Auth or Login Screen, independent of portal users): `{username, label, enabled, hosts: [address ids], password, require_2fa}` (password ≥ 12 characters, required for a new user). `require_2fa`: the Login Screen asks for an authenticator code; the user sets the app up at the next login (`totp_since` set once done). |
+| `DELETE` | `/api/webproxy/users/{name}` | Also removes the user's 2FA secret and signs them out everywhere. |
+| `POST` | `/api/webproxy/users/{name}/reset-2fa` | Lost phone: forget the 2FA set-up (set up again at the next login) and sign the user out everywhere. |
+| `GET` | `/api/webproxy/logins?days=7&limit=200` | Login Screen sign-in attempts, newest first: `{events: [{t, h, user, ip, r, ua, cc, city, org, local}], sessions: {user: count}}`. `r`: `ok`, `bad_password`, `unknown_user`, `no_access` (right password, no right on that address), `code_asked`, `bad_2fa` (right password, wrong code: also an alert), `2fa_setup`, `code_expired`, `throttled`, `logout`. |
+| `PUT` | `/api/webproxy/rights` | `{username: [address ids], …}`: the rights grid in one call. |
+| `POST` | `/api/webproxy/certs/{name}/renew` | Issue or renew one certificate now. |
+| `POST` | `/api/webproxy/rebuild` | Delete and re-create the proxy container from the configuration. |
+| `POST` | `/api/webproxy/container/{action}` | `stop`, `start` or `restart` the proxy container (job). A stop is kept: the watchdog, configuration changes and host reboots leave the proxy stopped until `start` or `restart`. |
+| `GET` | `/api/webproxy/listen` | Listening section: `{addresses: [{ip, device, name, kind}], interfaces: [{id, name, device, kind, address}], firewall, primary_ip, direct_ip, ips, ifaces, https_port, http_port, portal_port}`. |
+| `GET` | `/api/webproxy/local-dns` | Local DNS section: `{available, reason, interfaces: [{id, name, device, ips, selected, ip}], names, direct_ip}`. `available` is false (with `reason`) without the Firewall feature or when its DNS server answers on no network. |
+| `POST` | `/api/webproxy/update` | Update nginx and the container's other packages now and reload nginx (job). The same runs nightly between 03:00 and 06:00 unless `settings.no_auto_update` is set (`PUT /api/webproxy/settings {"auto_update": false}`). Result in `state.updated_at` / `update_summary` / `update_error`; `container.nginx_package` is the Debian package version. |
+| `GET` | `/api/webproxy/report/summary?range=24h\|7d\|30d\|90d&host=` | Totals, chart series (every hour/day of the range) and top lists: `country`, `city`, `geo`, `asn`, `device`, `software`, `user`, `path`, `ip`, `decision`, `net`. |
+| `GET` | `/api/webproxy/report/visits?range&host&q&hide_local=1&proto&offset&limit` | Visits (one visitor address + software, 30-minute gap), going-on ones first. `proto=https`: visits with HTTPS requests; `proto=http`: visits with plain-HTTP (port 80) requests; empty: all. Each visit has `http`, its plain-HTTP request count. |
+| `GET` | `/api/webproxy/report/requests?ip&from&to` | Requests of one address in a window (RFC 3339), newest first, at most 500. |
+| `GET` | `/api/webproxy/report/live?since=<unix ms>&host&hide_local=1&proto` | Newest requests after `since` (the Live tab polls it), filtered like the visits. A request without `tls` came over plain HTTP. |
+| `GET` | `/api/webproxy/report/export?range&host&q&hide_local` | Visits as CSV. |
+| `GET` / `POST` | `/api/webproxy/bans` | Active blocks / block `{ip, reason}` by hand (home addresses refused). |
+| `DELETE` | `/api/webproxy/bans/{ip}` | Lift a block. |
+| `GET` / `PUT` | `/api/webproxy/labels` | Known visitors: `{key: ip or cidr, label}` (empty label deletes). |
+
+### Portal certificate from a Web Proxy (Let's Encrypt)
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/certs/acme-options` | Names this portal can get: `<hostname>.<domain>` for each domain of this server's Web Proxy and of every InterLink peer whose Web Proxy is enabled: `{options: [{fqdn, domain, challenge, provider, via, via_name, in_use}], current, hostname, port, unreachable}`. `via` is `""` (this server) or the link ID. Admin. |
+| `POST` | `/api/certs/acme-use` | `{fqdn, via}` → job: request the certificate (locally, or through the peer), then switch the portal to it without a restart, only once received. Every InterLink peer is told the new fingerprint first. Renewals are taken automatically (hourly check; from the peer for `via` ≠ `""`). Admin. |
+| `DELETE` | `/api/webproxy/portal-certs/{fqdn}` | On the issuing server: stop renewing a portal certificate (refused while this server's own portal uses it). |
+
+Server-to-server, HMAC with the link's shared secret (`wpportal|<action>|<subject>|<ts>|<nonce>`): `POST /api/interlink/wp-portal/options`, `/request` (only `<caller's hostname>.<domain>`), `/fetch` (only the caller's own certificate), and `POST /api/interlink/tls-announce {fingerprint}`: the peer now presents that certificate; its previous fingerprints stay accepted (`tls_fingerprint_alt`).
+
 ### Prerequisites & Binary Updates
 
 | Method | Path | Description |
@@ -290,3 +344,7 @@ This API is compatible with the **TrueNAS** widget on [homepage.dev](https://get
 ```
 
 > `version: 1` is required. The WebSocket transport (v2 default) is not implemented.
+
+### Web Proxy login page (called by nginx only)
+
+`/wpauth/check`, `/wpauth/login`, `/wpauth/2fa`, `/wpauth/logout`, `/wpauth/qr.js` serve the Login Screen of access groups. nginx in the proxy container reaches them as `/__auth/*` on each address. They answer only requests from the proxy container's address carrying the shared key (`config/webproxy/auth.key`); anything else gets `404`. Sessions are kept hashed in `config/webproxy/sessions.json` (not in configuration backups); sign-in attempts in `<stats>/webproxy/logins/<day>.jsonl` (same retention as the access logs).

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"embed"
 	"flag"
 	"fmt"
@@ -59,6 +60,9 @@ func main() {
 	sdnRevertDelay := flag.Int("sdn-revert-delay", 0, "With -sdn-revert: seconds to wait first (the confirmation countdown)")
 	sdnGWMon := flag.Bool("sdn-gwmon", false, "Daemon (znas-sdn-gw.service): monitor the SDN gateways and fail over between them")
 	sdnDHCP := flag.Bool("sdn-dhcp", false, "Daemon (znas-sdn-dhcp.service): run one DHCP server per Firewall network")
+	webProxySync := flag.Bool("webproxy-sync", false, "One-shot: render the Web Proxy configuration, push it into the znas-proxy container and exit (maintenance/testing)")
+	webProxyCred := flag.String("webproxy-cred", "", "One-shot: store DNS provider credentials (JSON object on stdin) under this name, encrypted, and exit")
+	webProxyIssue := flag.Bool("webproxy-issue", false, "One-shot: issue every Web Proxy certificate that is missing or due, ignoring back-off, and exit")
 	flag.Parse()
 
 	if *showVersion {
@@ -68,6 +72,15 @@ func main() {
 
 	// SDN one-shot modes run from systemd (boot unit, revert timer): no HTTP
 	// server, no schedulers — forwarding must never depend on the portal.
+	if *webProxySync {
+		os.Exit(runWebProxySyncOnce(*configDir))
+	}
+	if *webProxyCred != "" {
+		os.Exit(runWebProxyCredOnce(*configDir, *webProxyCred))
+	}
+	if *webProxyIssue {
+		os.Exit(runWebProxyIssueOnce(*configDir))
+	}
 	if *sdnBoot || *sdnRevert != "" {
 		os.Exit(runSDNOneShot(*configDir, *sdnBoot, *sdnRevert, *sdnRevertDelay))
 	}
@@ -145,6 +158,9 @@ func main() {
 	system.StartSDNCounterSampler()
 	// Firewall traffic statistics (idles while the feature is disabled).
 	system.StartSDNTraffic(absConfig)
+	// Location databases + reputation lists when the Firewall collector is
+	// not the one keeping them fresh (Web Proxy on a non-router box).
+	system.StartSharedGeoKeeper()
 	// Reload the firewall from the confirmed config: this version may
 	// compile safer rules than those loaded at boot.
 	go func() {
@@ -626,8 +642,17 @@ func main() {
 	// the noisy "TLS handshake error" probe lines (keeps real errors).
 	httpErrLog := log.New(tlsNoiseFilterWriter{}, "", log.LstdFlags)
 	addr := fmt.Sprintf(":%d", appCfg.Port)
+	// The certificate is served through a reloader: a Let's Encrypt
+	// renewal (or a switch to one) takes effect without a restart.
+	rel, err := certgen.NewReloader(certFile, keyFile)
+	if err != nil {
+		log.Fatalf("TLS certificate: %v", err)
+	}
+	certgen.Portal = rel
+	portalTLS := &tls.Config{GetCertificate: rel.GetCertificate}
 	srv := &http.Server{
 		Addr:              addr,
+		TLSConfig:         portalTLS,
 		Handler:           router,
 		ErrorLog:          httpErrLog,
 		ReadHeaderTimeout: 15 * time.Second,
@@ -644,6 +669,7 @@ func main() {
 	if appCfg.BindPort443 && appCfg.Port != 443 {
 		srv443 = &http.Server{
 			Addr:              ":443",
+			TLSConfig:         portalTLS.Clone(),
 			Handler:           router,
 			ErrorLog:          httpErrLog,
 			ReadHeaderTimeout: 15 * time.Second,
@@ -652,7 +678,7 @@ func main() {
 		}
 		go func() {
 			log.Printf("HTTPS server also listening on :443")
-			if err := srv443.ListenAndServeTLS(certFile, keyFile); err != nil && err != http.ErrServerClosed {
+			if err := srv443.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
 				log.Printf("WARNING: could not bind port 443 (%v) — the zfsnas.service unit may be missing AmbientCapabilities=CAP_NET_BIND_SERVICE; the portal stays reachable on :%d", err, appCfg.Port)
 			}
 		}()
@@ -664,13 +690,14 @@ func main() {
 
 	go func() {
 		log.Printf("HTTPS server listening on %s", addr)
-		if err := srv.ListenAndServeTLS(certFile, keyFile); err != nil && err != http.ErrServerClosed {
+		if err := srv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("server error: %v", err)
 		}
 	}()
 
 	<-stop
 	log.Println("Shutting down…")
+	system.WebProxyIngestFlush() // access-report summaries + read position, together
 	// Firewall traffic statistics: write what is still in memory.
 	system.SDNTrafficFlush()
 	system.SDNIDSFlush()

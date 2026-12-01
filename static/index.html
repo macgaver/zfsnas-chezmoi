@@ -798,6 +798,15 @@
       <!-- Compact-mode stand-in: a single bridges icon; click to expand + pick one. -->
       <button class="nav-item compact-only" id="nav-net-compact" onclick="_sidebarTempExpand()"
         title="Bridges — expand to choose"><span class="nav-icon" data-icon="network"></span></button>
+      <!-- Web Proxy (PLANS/plan-web-proxy-acme.md). Pages are created by static/webproxy.js.
+           Shown only once the optional feature is enabled (webproxy.js toggles it). -->
+      <div id="nav-wp-section" style="display:none;">
+      <div class="sidebar-section">Web Proxy</div>
+      <button class="nav-item" id="nav-wp-hosts" onclick="showPage('wp-hosts')"><span class="nav-icon" data-icon="globe"></span><span class="nav-label">Web addresses</span></button>
+      <button class="nav-item" id="nav-wp-report" onclick="showPage('wp-report')"><span class="nav-icon" data-icon="chart-bar"></span><span class="nav-label">Access report</span></button>
+      <button class="nav-item" id="nav-wp-access" onclick="showPage('wp-access')"><span class="nav-icon" data-icon="shield"></span><span class="nav-label">Access &amp; users</span></button>
+      <button class="nav-item" id="nav-wp-certs" onclick="showPage('wp-certs')"><span class="nav-icon" data-icon="lock"></span><span class="nav-label">Domains &amp; certs</span></button>
+      </div>
     </div>
 
     <!-- Firewall nav (SDN) — shown only in firewall mode. Pages are created by static/sdn.js. -->
@@ -1719,6 +1728,19 @@
               <button id="prereq-lxd-enable-btn" class="btn btn-ghost btn-sm" onclick="openLXDEnableModal()" style="font-size:12px;white-space:nowrap;">Enable Feature</button>
               <span id="prereq-lxd-menu-wrap" class="hidden" onclick="_optFeatMenu(event,'lxd')" title="Options" style="background:none;border:none;cursor:pointer;color:var(--text-2);font-size:18px;padding:2px 6px;line-height:1;user-select:none;">⋮</span>
             </div>
+            <!-- Web Proxy (PLANS/plan-web-proxy-acme.md): web addresses with automatic
+                 certificates + access report. Wired by static/webproxy.js; kept
+                 actionable on the appliance (nothing to install: it runs in a container). -->
+            <div id="optfeat-wp-row" style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);">
+              <div style="flex:1;">
+                <span style="color:var(--text-1);font-size:14px;font-weight:500;">Web Proxy — web addresses &amp; certificates</span>
+                <i class="info-tip" data-tip="Gives the apps on this server real web addresses (photos.your-domain) with free HTTPS certificates renewed automatically, decides who may open each one (home network, the Internet, countries, logins), and reports who visited: place, provider and device.&#10;&#10;Runs nginx in a small isolated container. Adds Web Proxy to the Virtual Infra menu. Requires VMs &amp; Containers."></i>
+                <div style="font-size:12px;color:var(--text-3);margin-top:2px;">Runs in a container: nginx (Debian), nothing installed on this server</div>
+              </div>
+              <span id="wpfeat-status" style="font-size:13px;color:var(--text-3);">Checking…</span>
+              <button id="wpfeat-btn" class="btn btn-ghost btn-sm" style="font-size:12px;white-space:nowrap;display:none;">Enable</button>
+              <span id="wpfeat-menu-wrap" class="optfeat-menu-slot" onclick="_optFeatMenu(event,'webproxy')" title="Options" style="visibility:hidden;pointer-events:none;background:none;border:none;cursor:pointer;color:var(--text-2);font-size:18px;line-height:1;user-select:none;">⋮</span>
+            </div>
           </div>
         </div>
 
@@ -2187,7 +2209,7 @@
                 style="display:block;width:100%;padding:10px 16px;text-align:left;
                        background:none;border:none;color:var(--text-1);cursor:pointer;font-size:14px;"
                 onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background='none'">
-                <svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M3 12a9 9 0 0 0 9 9c2.52 0 4.93-1 6.74-2.74L21 16"/><path d="M21 21v-5h-5"/></svg> Restart Portal
+                <svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M3 12a9 9 0 0 0 9 9c2.52 0 4.93-1 6.74-2.74L21 16"/><path d="M21 21v-5h-5"/></svg> Quick Restart Portal
               </button>
               <div style="height:1px;background:var(--border);margin:2px 0;"></div>
               <button onclick="openPowerModal('reboot')"
@@ -6998,11 +7020,12 @@ Select the Console tab to load.</pre>
           </div>
           <div id="cert-pending-banner" style="display:none;background:rgba(255,200,0,0.1);border:1px solid rgba(255,200,0,0.4);border-radius:var(--radius-sm);padding:10px 14px;margin-bottom:14px;align-items:center;gap:12px;">
             <span style="flex:1;font-size:13px;"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> Certificate change pending restart — a restart is required to apply the new certificate.</span>
-            <button class="btn btn-warning btn-sm" onclick="restartForCert()">Restart Now</button>
+            <button class="btn btn-warning btn-sm" onclick="restartForCert()">Quick Restart Portal</button>
           </div>
           <div id="cert-list">
             <div style="color:var(--text-3);font-size:13px;">Loading…</div>
           </div>
+          <div id="cert-acme"></div>
         </div>
 
         <!-- ── Web Login Timeout (admin-only via permission) ── -->
@@ -13379,6 +13402,9 @@ function _renderPersistBanner() {
 // ===== Global 401 interceptor — show session-expired popup on expired/invalid session =====
 (function() {
   const _origFetch = window.fetch.bind(window);
+  // Unintercepted fetch for the restart/reboot waits: the restarted portal
+  // answers 401 (sessions are gone), which must read as "back online".
+  window._rawFetch = _origFetch;
   window.fetch = async function(input, init) {
     const resp = await _origFetch(input, init);
     if (resp.status === 401) {
@@ -14747,7 +14773,7 @@ function showPage(name) {
   if (name === 'users')     { showPage('settings'); switchSettingsTab('users'); return; }
   if (name !== 'activity')  _journalStopLive();
   if (name === 'activity')  _activityPageEnter();
-  if (name === 'prereqs')   { loadPrereqs(); if (typeof sdnLoadStatus === 'function') sdnLoadStatus(); }
+  if (name === 'prereqs')   { loadPrereqs(); if (typeof sdnLoadStatus === 'function') sdnLoadStatus(); if (typeof wpRefreshFeature === 'function') wpRefreshFeature(); }
   if (name === 'disks')     { loadDisks(); _updateDiskPowerPrereqStatus(); }
   if (name === 'pool')      loadPool();
   if (name === 'datasets')  loadDatasets();
@@ -14776,6 +14802,7 @@ function showPage(name) {
   if (name === 'lxd-backups')     { loadAllBackups(); }
   if (name === 'datastore-detail') {} // loaded by openDatastoreDetail
   if (typeof sdnIsPage === 'function' && sdnIsPage(name)) sdnOnShowPage(name);
+  if (typeof wpIsPage === 'function' && wpIsPage(name)) wpOnShowPage(name);
   // Sweep any <select id="…"> that hasn't been wrapped with the styled
   // custom dropdown yet. Idempotent — selects already initialised (or
   // explicitly opted out, e.g. settings-timezone) are skipped.
@@ -15521,7 +15548,9 @@ function _restoreActiveJobs() {
       // forever. 2h is comfortably above the longest legitimate ZNAS job
       // (a big Proxmox import on slow disks).
       const startedAtMs = v.startedAt instanceof Date ? v.startedAt.getTime() : 0;
-      if (!startedAtMs || (now - startedAtMs) > _ACTIVE_JOBS_TTL_MS) {
+      // 'cert-restart' was added by older builds right before the page
+      // reloaded, so nothing ever removed it — drop it.
+      if (k === 'cert-restart' || !startedAtMs || (now - startedAtMs) > _ACTIVE_JOBS_TTL_MS) {
         pruned++;
         continue;
       }
@@ -19716,6 +19745,8 @@ function _buildEventSubsHTML(p) {
     <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-shares"><span>Share created / deleted</span></label>
     <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-pool-actions"><span>ZFS Pool actions (pool destroyed / disconnected / imported, dataset created / deleted, zvol created / deleted)</span></label>
     <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-firewall"><span>Firewall events <i class="info-tip tip-left tip-down" data-tip="Internet link (gateway) down, back up, or traffic moved to another link; a change automatically reverted because nobody confirmed it; the firewall starting in safe mode."></i></span></label>
+    <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-wpcert"><span>Web Proxy certificates <i class="info-tip tip-left tip-down" data-tip="A certificate could not be renewed, or expires within 14 days (then 3 days)."></i></span></label>
+    <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-wpaccess"><span>Web Proxy access <i class="info-tip tip-left tip-down" data-tip="An address was blocked automatically, a web address was opened from a new country, or a web address's target stopped answering."></i></span></label>
     <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-ids"><span>Firewall intrusion detection <i class="info-tip tip-left tip-down" data-tip="Suricata alerts at or above the severity chosen on Firewall → Intrusion detection (at most once an hour per signature and source, 20 an hour in all)."></i></span></label>
     <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-interlink"><span>Interlink server unreachable <i class="info-tip tip-left tip-down" data-tip="Connectivity to every linked Interlink server is tested every 5 minutes. You are notified once when a server stops responding, and once more when it becomes reachable again."></i></span></label>
     <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-ups-power"><span>UPS power lost / recovered / shutdown <i class="info-tip tip-left tip-down" data-tip="Notifies once when the UPS loses AC power (switches to battery) and once when AC power is restored. If power drops again shortly after recovering, a fresh notification is sent — repeat outages are never suppressed.&#10;&#10;Also sends a final notification when an automatic shutdown is triggered by your configured battery threshold, naming the threshold that was crossed. That one is sent BEFORE the server halts and is waited on (up to ~15s), so it is the last thing the server does while still online. Requires the UPS feature to be enabled."></i></span></label>`;
@@ -19757,6 +19788,8 @@ function _loadEventSubs(p, ev) {
   setChk(`al-${p}-ev-interlink`,    ev.interlink_unreachable);
   setChk(`al-${p}-ev-firewall`,     ev.firewall_events);
   setChk(`al-${p}-ev-ids`,          ev.ids_alerts);
+  setChk(`al-${p}-ev-wpcert`,       ev.webproxy_cert);
+  setChk(`al-${p}-ev-wpaccess`,     ev.webproxy_access);
   setChk(`al-${p}-ev-ups-power`,    ev.ups_power_changed);
   // Virtualization events — same EventConfig object, separate UI section.
   setChk(`al-${p}-ev-vm-start-fail`,        ev.vm_start_failure);
@@ -19791,6 +19824,8 @@ function _collectEventSubs(p) {
     interlink_unreachable:  chk(`al-${p}-ev-interlink`),
     firewall_events:        chk(`al-${p}-ev-firewall`),
     ids_alerts:             chk(`al-${p}-ev-ids`),
+    webproxy_cert:          chk(`al-${p}-ev-wpcert`),
+    webproxy_access:        chk(`al-${p}-ev-wpaccess`),
     ups_power_changed:      chk(`al-${p}-ev-ups-power`),
     vm_start_failure:             chk(`al-${p}-ev-vm-start-fail`),
     vm_unexpected_stop:           chk(`al-${p}-ev-vm-unexpected-stop`),
@@ -20738,6 +20773,13 @@ async function updateServiceNavDots() {
     else _clearLiveAlert('nfs-service');
     if (iscsiDown)  _setLiveAlert('iscsi-service', { severity: 'danger', label: 'iSCSI service is down', message: '', onclick: 'navISCSI()' });
     else _clearLiveAlert('iscsi-service');
+    // Web Proxy (system service): derived server-side, mirrored here.
+    if (window._wpEnabled) {
+      const lr = await fetch('/api/live-alerts');
+      const wp = lr.ok ? ((await lr.json()) || []).find(a => a.id === 'webproxy-service') : null;
+      if (wp) _setLiveAlert('webproxy-service', { severity: wp.severity, label: wp.label, message: wp.message || '', page: wp.page });
+      else _clearLiveAlert('webproxy-service');
+    } else _clearLiveAlert('webproxy-service');
   } catch (_) {}
 }
 
@@ -24253,9 +24295,9 @@ function openPowerModal(action) {
   const btn = document.getElementById('btn-power-confirm');
   btn.disabled = false;
   if (action === 'restart-portal') {
-    document.getElementById('power-modal-title').innerHTML = '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg> Restart Portal';
+    document.getElementById('power-modal-title').innerHTML = '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg> Quick Restart Portal';
     document.getElementById('power-modal-body').textContent = 'The ZNAS portal service will restart. Active sessions will be briefly disconnected. The page will reconnect automatically.';
-    btn.textContent = 'Restart Portal';
+    btn.textContent = 'Quick Restart Portal';
   } else if (action === 'reboot') {
     document.getElementById('power-modal-title').innerHTML = '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg> Reboot Server';
     document.getElementById('power-modal-body').textContent = 'The server will reboot immediately. All active sessions will be disconnected. Are you sure?';
@@ -24280,7 +24322,7 @@ async function submitPowerAction() {
   if (!resp.ok) {
     const data = await resp.json().catch(() => ({}));
     btn.disabled = false;
-    btn.textContent = _powerAction === 'restart-portal' ? 'Restart Portal'
+    btn.textContent = _powerAction === 'restart-portal' ? 'Quick Restart Portal'
                     : _powerAction === 'reboot'         ? 'Reboot Now'
                     :                                     'Shut Down Now';
     alertEl.textContent = data.error || 'Command failed.';
@@ -24292,9 +24334,7 @@ async function submitPowerAction() {
     document.getElementById('reboot-wait-icon').innerHTML  = '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>';
     document.getElementById('reboot-wait-title').textContent = 'Restarting Portal…';
     document.getElementById('reboot-wait-body').textContent  = 'The portal service is restarting. This page will reconnect automatically.';
-    document.getElementById('reboot-wait-status').textContent = 'Waiting for portal…';
-    document.getElementById('modal-reboot-wait').classList.remove('hidden');
-    _startRebootWait();
+    _startRebootWait({ portal: true });
   } else if (_powerAction === 'reboot') {
     _startRebootWait();
   } else {
@@ -24302,16 +24342,20 @@ async function submitPowerAction() {
   }
 }
 
-function _startRebootWait() {
+// opts.portal: only the portal service restarts (quick restart), not the
+// server — same wait-and-reconnect, worded for the portal.
+function _startRebootWait(opts) {
+  const portal = !!(opts && opts.portal);
   document.getElementById('reboot-wait-icon').innerHTML  = '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
-  document.getElementById('reboot-wait-title').textContent = 'Rebooting…';
-  document.getElementById('reboot-wait-body').textContent  =
-    'The server is restarting. This page will automatically reconnect once it\'s back online.';
-  document.getElementById('reboot-wait-status').textContent = 'Waiting for server…';
+  document.getElementById('reboot-wait-title').textContent = portal ? 'Restarting Portal…' : 'Rebooting…';
+  document.getElementById('reboot-wait-body').textContent  = portal
+    ? 'The portal service is restarting. This page will reconnect automatically.'
+    : 'The server is restarting. This page will automatically reconnect once it\'s back online.';
+  document.getElementById('reboot-wait-status').textContent = portal ? 'Waiting for portal…' : 'Waiting for server…';
   document.getElementById('modal-reboot-wait').classList.remove('hidden');
 
   // Give the server a moment to begin shutting down before polling starts.
-  let attempts = 0;
+  let attempts = 0, busy = false;
   const maxAttempts = 120; // 2 minutes at 1s intervals
   const poll = setInterval(async () => {
     attempts++;
@@ -24322,9 +24366,12 @@ function _startRebootWait() {
       return;
     }
     // First 6 seconds: just wait — server hasn't had time to go down yet.
-    if (attempts <= 6) return;
+    if (attempts <= 6 || busy) return;
+    busy = true;
     try {
-      const r = await fetch('/api/version', {cache: 'no-store'});
+      // Bounded: a connection kept open by a proxy or port forward in front
+      // of the portal would otherwise leave this fetch pending forever.
+      const r = await (window._rawFetch || fetch)('/api/version', {cache: 'no-store', signal: AbortSignal.timeout(3000)});
       // Any HTTP response means the server is back up.
       if (r.status > 0) {
         clearInterval(poll);
@@ -24334,11 +24381,14 @@ function _startRebootWait() {
         setTimeout(() => { window.location.href = '/login'; }, 800);
       }
     } catch {
+      // A new certificate the browser does not trust also fails fetch():
+      // reload so the browser shows its own certificate prompt.
+      if (opts && opts.certChange && attempts >= 20) { clearInterval(poll); location.reload(); return; }
       // Network error = server still down, keep polling.
       const remaining = maxAttempts - attempts;
       document.getElementById('reboot-wait-status').textContent =
-        `Waiting for server… (${remaining}s)`;
-    }
+        `Waiting for ${portal ? 'portal' : 'server'}… (${remaining}s)`;
+    } finally { busy = false; }
   }, 1000);
 }
 // Close power menu when clicking outside it.
@@ -32110,6 +32160,7 @@ function _renderOptFeatMenu(feature, installed, hidden) {
   else if (feature === 'lxd') { _optFeatMenuState._lxd = { installed, hidden }; }
   else if (feature === 'mergerfs') { _optFeatMenuState._mergerfs = { installed, hidden }; }
   else if (feature === 'sdn') { _optFeatMenuState._sdn = { installed, hidden }; }
+  else if (feature === 'webproxy') { _optFeatMenuState._webproxy = { installed, hidden }; }
 }
 
 function _optFeatMenu(e, feature) {
@@ -32141,9 +32192,11 @@ function _optFeatMenu(e, feature) {
     ? `_closeOptFeatMenus();uninstallMergerFS()`
     : feature === 'sdn'
     ? `_closeOptFeatMenus();window.sdnOpenDisable&&window.sdnOpenDisable()`
+    : feature === 'webproxy'
+    ? `_closeOptFeatMenus();window.wpOpenDisable&&window.wpOpenDisable()`
     : `_closeOptFeatMenus();uninstallFeature('${pkg}')`;
-  const uninstallLabel = feature === 'sdn' ? 'Disable Feature' : 'Uninstall Feature';
-  const uninstallCls = feature === 'sdn' ? '' : 'uninstall-ui';
+  const uninstallLabel = feature === 'sdn' || feature === 'webproxy' ? 'Disable Feature' : 'Uninstall Feature';
+  const uninstallCls = feature === 'sdn' || feature === 'webproxy' ? '' : 'uninstall-ui';
   // UPS also gets the widget-visibility toggle. This burger is reachable from
   // Requisites whether or not the topbar widget is showing, so it stays the
   // way back once the widget is hidden.
@@ -33449,9 +33502,69 @@ async function loadCertList() {
       </thead>
       <tbody>${rows}</tbody>
     </table>`;
+    loadCertACME();
   } catch (e) {
     if (list) list.innerHTML = '<div style="color:var(--accent-danger)">Error loading certificates.</div>';
   }
+}
+
+// Let's Encrypt certificates through a Web Proxy (this server's or an
+// InterLink peer's): one row per domain, "<hostname>.<domain>".
+async function loadCertACME() {
+  const box = document.getElementById('cert-acme');
+  if (!box) return;
+  let d;
+  try {
+    const r = await fetch('/api/certs/acme-options');
+    if (!r.ok) { box.innerHTML = ''; return; }
+    d = await r.json();
+  } catch (_) { box.innerHTML = ''; return; }
+  const opts = d.options || [];
+  if (!opts.length) { box.innerHTML = ''; return; }
+  const cur = d.current;
+  const ico = p => `<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em">${p}</svg>`;
+  const lock = ico('<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>');
+  const rows = opts.map((o, i) => `<tr style="border-bottom:1px solid var(--border);${o.in_use ? 'border-left:3px solid #30d158;' : ''}">
+      <td style="padding:10px 12px 10px 14px;font-size:13px;font-weight:500;font-family:monospace;">${esc(o.fqdn)}${o.in_use ? '<span style="font-size:11px;background:rgba(48,209,88,0.15);color:#30d158;border-radius:4px;padding:1px 6px;margin-left:6px;font-family:inherit;">(active)</span>' : ''}</td>
+      <td style="padding:10px 12px;font-size:13px;color:var(--text-2);">${o.via ? 'Web Proxy of <b>' + esc(o.via_name) + '</b>' : 'This server\'s Web Proxy'}</td>
+      <td style="padding:10px 12px;font-size:12px;color:var(--text-3);">${o.challenge === 'dns01' ? 'DNS check (' + esc(o.provider || 'DNS') + ')' : 'Port 80 check'}${o.wildcard ? '<div>shares the <span style="font-family:monospace;">*.' + esc(o.domain) + '</span> certificate</div>' : ''}</td>
+      <td style="padding:10px 12px;text-align:right;white-space:nowrap;">${o.in_use ? '<span style="font-size:12px;color:var(--text-3);">Renewed automatically</span>'
+        : `<button class="btn btn-primary btn-sm" onclick="useCertACME(${i})">${lock} Use for ZNAS</button>`}</td></tr>`).join('');
+  window._certACMEOpts = opts;
+  window._certACMEPort = d.port;
+  box.innerHTML = `<div style="margin-top:20px;">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><b style="font-size:14px;">Let's Encrypt certificates</b>
+        <i class="info-tip" data-tip="A trusted certificate for this portal, requested through a Web Proxy (Virtual Infra → Web Proxy) for the name ${esc(d.hostname || 'this server')}.(your domain). It is requested first and used only once received, then renewed automatically and installed without a restart. Your InterLink servers are told about each new certificate so their links keep working. That name must point to this server in your DNS (your router or the Firewall's DNS) to open the portal with it."></i></div>
+      <table style="width:100%;border-collapse:collapse;"><thead><tr style="border-bottom:1px solid var(--border);">
+        <th style="padding:8px 12px 8px 14px;text-align:left;font-size:12px;color:var(--text-3);font-weight:500;">Name</th>
+        <th style="padding:8px 12px;text-align:left;font-size:12px;color:var(--text-3);font-weight:500;">Issued through</th>
+        <th style="padding:8px 12px;text-align:left;font-size:12px;color:var(--text-3);font-weight:500;">Proof of ownership</th>
+        <th></th></tr></thead><tbody>${rows}</tbody></table>
+      ${cur && cur.error ? `<div style="margin-top:8px;font-size:12px;color:#ff9f0a;">Last renewal check: ${esc(cur.error)}</div>` : ''}
+      ${(d.unreachable || []).length ? `<div style="margin-top:8px;font-size:12px;color:var(--text-3);">Not reachable right now: ${esc(d.unreachable.join(', '))}</div>` : ''}
+    </div>`;
+}
+
+function useCertACME(i) {
+  const o = (window._certACMEOpts || [])[i];
+  if (!o) return;
+  const url = 'https://' + o.fqdn + ':' + (window._certACMEPort || 443);
+  showConfirm({
+    title: 'Use a Let\'s Encrypt certificate',
+    body: `Request a certificate for <strong style="font-family:monospace;">${esc(o.fqdn)}</strong> through ${o.via ? 'the Web Proxy of <b>' + esc(o.via_name) + '</b>' : 'this server\'s Web Proxy'}?<br><br>
+      The portal keeps its current certificate until the new one is received, then switches <b>without a restart</b>. It is renewed automatically.<br><br>
+      Then open the portal at <b>${esc(url)}</b>: that name must point to this server in your DNS. Opened by IP address, the browser will warn that the name does not match.`,
+    confirmText: 'Request and use',
+    onConfirm: async () => {
+      try {
+        const r = await fetch('/api/certs/acme-use', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fqdn: o.fqdn, via: o.via || '' }) });
+        const d = await r.json();
+        if (!r.ok) { showToast(d.error || 'Request failed', 'error'); return; }
+        if (window.wpRunJob) window.wpRunJob(d.job_id, 'Certificate ' + o.fqdn, () => { loadCertList(); });
+        else showToast('Requested: the portal switches once the certificate is received', 'success');
+      } catch (e) { showToast(String(e), 'error'); }
+    },
+  });
 }
 
 let _openCertMenu = null; // { btn, el }
@@ -33603,18 +33716,15 @@ async function deleteCert(name) {
 
 async function restartForCert() {
   showConfirm({
-    title: 'Restart Portal',
-    body: 'The portal will restart now to apply the new TLS certificate.<br><br>Your browser connection will <strong>briefly drop</strong> and reconnect automatically.',
-    confirmText: 'Restart Now',
+    title: 'Quick Restart Portal',
+    body: 'Only the portal service restarts to apply the new TLS certificate — the server, shares, VMs and containers keep running.<br><br>Your browser connection will <strong>briefly drop</strong> and reconnect automatically.',
+    confirmText: 'Quick Restart Portal',
     danger: false,
     onConfirm: async () => {
-      try {
-        await fetch('/api/certs/restart', { method: 'POST' });
-        addActiveJob('cert-restart', 'Portal restarting…');
-        setTimeout(() => location.reload(), 3000);
-      } catch (_) {
-        setTimeout(() => location.reload(), 3000);
-      }
+      // Not awaited: the portal exits while answering, and a proxy or port
+      // forward in front of it can keep that request hanging.
+      fetch('/api/certs/restart', { method: 'POST', signal: AbortSignal.timeout(10000) }).catch(() => {});
+      _startRebootWait({ portal: true, certChange: true });
     }
   });
 }
@@ -34273,7 +34383,7 @@ function openInteractiveUpdate() {
 
 // ===== v6.10.4: in-app Guide ===================================================
 // Book button (top right) + auto-open after login until "Don't show this guide at
-// login" is ticked (UserPreferences.guide_hide_at_login). Nine topics; the first,
+// login" is ticked (UserPreferences.guide_hide_at_login). Ten topics; the first,
 // Quick Start, is a live checklist built from this server's real state, so it
 // also follows an InterLink relay to whichever server is being viewed.
 let _guideIdx = 0;
@@ -34322,6 +34432,8 @@ function _guideGo(fn) {
     security:    () => { showPage('settings'); setTimeout(() => switchSettingsTab('security'), 100); },
     platform:    () => { showPage('updates'); },
     fwTraffic:   () => { if (typeof switchSidebarMode === 'function') switchSidebarMode('firewall'); showPage('fw-traffic'); },
+    wpHosts:     () => { if (typeof switchSidebarMode === 'function') switchSidebarMode('networking'); showPage('wp-hosts'); },
+    wpReport:    () => { if (typeof switchSidebarMode === 'function') switchSidebarMode('networking'); showPage('wp-report'); },
     fwRules:     () => { if (typeof switchSidebarMode === 'function') switchSidebarMode('firewall'); showPage('fw-rules'); },
   }[fn];
   if (run) setTimeout(run, 60);
@@ -34417,6 +34529,21 @@ const _GUIDE_TOPICS = [
         ? _gBtn('Open Traffic & GeoMap', 'fwTraffic', true, false) + _gBtn('Open Rules', 'fwRules', false, false)
         : _gBtn('Enable in Optional Features', 'optfeat', true)}</div>
       ${_gTip('Start in <strong>Monitor only</strong> mode: nothing is filtered, and the traffic map shows you what your network really does before you write any rule.')}` },
+  { id: 'webproxy', title: 'Web addresses for your apps', blurb: 'photos.your-domain, with HTTPS and who-visited reports', ic: 'globe', c1: '#30d158', c2: '#64d2ff', render: () => `
+      <h2>Web addresses for your apps</h2>
+      <p class="guide-lead">The <strong>Web Proxy</strong> gives the apps on this NAS a real address such as <strong>photos.your-domain</strong>, with a valid HTTPS certificate that renews by itself. You decide who may open each address, and the <strong>Access report</strong> shows who did: from which city, network and device.</p>
+      ${_gIdeas([
+        ['Your domain', 'A name you own, or a free one from DuckDNS. ZNAS proves it owns it through your DNS provider, so it works even with nothing open to the Internet.'],
+        ['Add a web address', 'Type a name, pick the app from the list, choose who may use it. HTTPS is live in seconds.'],
+        ['Who can use it', 'Home network only (the default), the whole Internet, or your own access groups mixing addresses, networks and countries.'],
+        ['Login in front', 'Optional proxy users (separate from ZNAS accounts) with a per-address access grid, for apps used in a browser.'],
+        ['Access report', 'Visits with place, provider and device, a world map, the live view, CSV export. Known visitors can be labelled.'],
+        ['Protection', 'Addresses that guess passwords or probe for pages are blocked automatically; alerts tell you about new countries and failing certificates.'],
+      ])}
+      <div class="guide-actions">${window._wpEnabled
+        ? _gBtn('Open Web addresses', 'wpHosts', true, false) + _gBtn('Open the Access report', 'wpReport', false, false)
+        : _gBtn('Enable in Optional Features', 'optfeat', true)}</div>
+      ${_gTip('Keep new addresses on <strong>Home network only</strong> until the app behind them has its own login; then open them to the Internet.')}` },
   { id: 'monitor', title: 'Monitor & get alerts', blurb: 'Know what happens, before it matters', ic: 'bell', c1: '#ff9f0a', c2: '#ffd60a', render: () => `
       <h2>Monitor & get alerts</h2>
       <p class="guide-lead">The top bar always shows the selected pool's capacity and live disk activity. <strong>Performance</strong> charts CPU, memory, network and disk I/O; <strong>Capacity Trend</strong> shows how fast your storage fills up.</p>
@@ -45760,6 +45887,7 @@ function _pageToSidebarMode(page) {
   if (page === 'services' || page === 'service-view') return 'compute';
   if (page === 'lxd-networks' || page === 'bridge-detail' || page === 'lxd-datastores' || page === 'datastore-detail' || page === 'lxd-backups') return 'networking';
   if (page.startsWith('fw-')) return 'firewall';
+  if (page.startsWith('wp-')) return 'networking';
   return 'storage';
 }
 
@@ -46584,6 +46712,12 @@ function _ciOpenSnapAction(snapName) {
   document.getElementById('ci-snap-action-name').textContent = snapName;
   document.getElementById('ci-snap-action-date').textContent = snap && snap.created_at ? new Date(snap.created_at).toLocaleString() : '';
   document.getElementById('ci-snap-action-alert').classList.add('hidden');
+  // ciSubmitRevert dims this panel while its request is in flight; the modal
+  // is reused, so re-enable it on every open (a successful revert used to
+  // leave it greyed out until a browser refresh).
+  const actionsView = document.getElementById('ci-snap-actions-view');
+  actionsView.style.pointerEvents = '';
+  actionsView.style.opacity = '';
   _ciShowActionsView();
   // Show the ZFS warning if this is not the latest snapshot.
   const sorted = [..._ciSnapshots].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
@@ -46619,6 +46753,8 @@ async function ciSubmitRevert() {
       return;
     }
     document.getElementById('modal-ci-snap-action').classList.add('hidden');
+    actionsView.style.pointerEvents = '';
+    actionsView.style.opacity = '';
     _bgPollSnapJob(d.job_id, 'Reverting ' + instName + ' → ' + snap, () => {
       loadCISnapshots(instName);
       loadComputeInstanceDetail(instName, instType);
@@ -61268,6 +61404,8 @@ async function _softRelayRefresh() {
     // Interface names are the viewed server's.
     window._ifNames = {};
     await _loadIfNames();
+    // Web Proxy: enabled or not on the newly viewed server (sidebar section).
+    if (typeof wpRefreshFeature === 'function') await wpRefreshFeature();
     if (typeof datasetCache       !== 'undefined') datasetCache       = [];
     if (typeof zvolCache          !== 'undefined') zvolCache          = [];
     if (typeof _lxdInstancesCache !== 'undefined') _lxdInstancesCache = [];
@@ -61523,6 +61661,7 @@ async function _relayRestoreView(view) {
     if (window._sdnEnabled) { _applySidebarModeUI('firewall'); showPage(page); } else { _applySidebarModeUI('storage'); showPage('dashboard'); }
     return;
   }
+  if (page.startsWith('wp-')) { showPage(window._wpEnabled ? page : 'dashboard'); return; }
   if (lxdScoped.has(page)) { showPage(window._lxdAvailable ? page : 'dashboard'); return; }
   showPage('dashboard');
 }
@@ -67052,6 +67191,8 @@ async function submitDeleteDatastore() {
 
 <script src="/static/appliance-disk.js"></script>
 <script src="/static/sdn.js"></script>
+<script src="/static/webproxy.js"></script>
+<script src="/static/webproxy-report.js"></script>
 <script src="/static/sdn-traffic.js"></script>
 <script src="/static/sdn-hostcard.js"></script>
 <script src="/static/interlink-health.js"></script>

@@ -57,8 +57,8 @@ func sdnAutoPaths(configDir string) (repDir, idsRules string, idsOn bool) {
 	if err != nil || c == nil {
 		c = &sdn.Config{}
 	}
-	dir, _ := sdnStatsDir(c)
-	return SDNRepDir(SDNGeoDir(dir)), filepath.Join(sdnIDSPaths(c).RulesDir, "suricata.rules"), c.IDSRuns()
+	dir, ram := sdnStatsDir(c)
+	return SDNRepDir(GeoDirFor(dir, ram)), filepath.Join(sdnIDSPaths(c).RulesDir, "suricata.rules"), c.IDSRuns()
 }
 
 // IDS rule file → parsed lists, kept while the file is unchanged.
@@ -98,6 +98,11 @@ func sdnAutoLive(repDir, idsRules, id string) ([]netip.Prefix, time.Time, bool) 
 	if def.Source == "firewall" {
 		ps, mod := sdnRepLoad(filepath.Join(repDir, def.RepList+".txt"))
 		return ps, mod, len(ps) > 0
+	}
+	if def.Source == "webproxy" {
+		// An empty list is a real answer here (every block expired): the
+		// set must empty out, not keep stale addresses.
+		return webProxyActiveBansIn(sdnConfigDir), time.Now(), true
 	}
 	lists, mod := sdnAutoIDSLoad(idsRules)
 	ps := lists[id]

@@ -193,10 +193,10 @@ func StartSDNTraffic(configDir string) {
 			c.cfg = cfg
 			if c.store == nil || c.store.Dir != filepath.Join(dir, "traffic") {
 				c.store = &traffic.Store{Dir: filepath.Join(dir, "traffic")}
-				SDNSetGeoDir(SDNGeoDir(dir))
+				SDNSetGeoDir(GeoDirFor(dir, ram))
 			}
 			c.status.StatsDir, c.status.RAMOnly, c.status.Running = dir, ram, true
-			c.status.Geo = SDNGeoDBStatus(SDNGeoDir(dir))
+			c.status.Geo = SDNGeoDBStatus(GeoDirFor(dir, ram))
 			c.mu.Unlock()
 			c.refreshFacts()
 			now := time.Now()
@@ -237,12 +237,12 @@ func StartSDNTraffic(configDir string) {
 					if err != nil {
 						c.status.GeoError = err.Error()
 					}
-					cur := SDNGeoDir(c.status.StatsDir)
+					cur := GeoDirFor(c.status.StatsDir, c.status.RAMOnly)
 					c.mu.Unlock()
 					if cur == gdir { // the stats may have moved to a pool meanwhile
 						SDNSetGeoDir(gdir)
 					}
-				}(SDNGeoDir(dir))
+				}(GeoDirFor(dir, ram))
 			}
 			<-tick.C
 		}

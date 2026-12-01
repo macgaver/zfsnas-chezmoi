@@ -50,6 +50,9 @@ const (
 	EventComposeUpdateFailure EventKey = "compose_update_failure"
 	EventInterlinkUnreachable EventKey = "interlink_unreachable"
 	EventUPSPowerChanged      EventKey = "ups_power_changed"
+	// Web Proxy (PLANS/plan-web-proxy-acme.md §6.4).
+	EventWebProxyCert   EventKey = "webproxy_cert"   // certificate renewal failed / expiring
+	EventWebProxyAccess EventKey = "webproxy_access" // auto-ban, new country, target down
 	// Firewall (SDN): gateway down/up/failover, auto-revert, safe mode.
 	EventFirewall EventKey = "firewall_events"
 	// Firewall intrusion detection: Suricata alerts at or above the chosen severity.
@@ -111,6 +114,10 @@ func matchesEvent(key EventKey, ev EventConfig) bool {
 		return ev.IDSAlerts
 	case EventUPSPowerChanged:
 		return ev.UPSPowerChanged
+	case EventWebProxyCert:
+		return ev.WebProxyCert
+	case EventWebProxyAccess:
+		return ev.WebProxyAccess
 	}
 	return false
 }
@@ -158,6 +165,8 @@ type EventConfig struct {
 	UPSPowerChanged      bool `json:"ups_power_changed"`
 	FirewallEvents       bool `json:"firewall_events"`
 	IDSAlerts            bool `json:"ids_alerts"`
+	WebProxyCert         bool `json:"webproxy_cert"`
+	WebProxyAccess       bool `json:"webproxy_access"`
 
 	// Virtualization events — only meaningful when the optional LXD/Incus
 	// feature is installed. Hidden in the UI on servers without it but kept
@@ -274,6 +283,8 @@ func defaultEventConfig() EventConfig {
 		InterlinkUnreachable: true,
 		FirewallEvents:       true,
 		IDSAlerts:            true,
+		WebProxyCert:         true,
+		WebProxyAccess:       true,
 	}
 }
 
@@ -691,6 +702,27 @@ func TestWebSocket() {
 
 // ── Email sender ──────────────────────────────────────────────────────────────
 
+// EmailReady reports whether e-mail alerts are enabled and configured
+// (SMTP server and at least one recipient).
+func EmailReady() bool {
+	cfg, err := Load()
+	return err == nil && cfg.Email.Enabled && cfg.Email.SMTP.Host != "" && len(cfg.Email.To) > 0
+}
+
+// SendHTMLEmail sends a ready-made HTML e-mail (a report, not an alert) to
+// the e-mail alert recipients, whatever events they subscribe to.
+func SendHTMLEmail(subject, html string) error {
+	cfg, err := Load()
+	if err != nil {
+		return err
+	}
+	if !cfg.Email.Enabled || cfg.Email.SMTP.Host == "" || len(cfg.Email.To) == 0 {
+		return fmt.Errorf("e-mail is not set up: add an SMTP server and recipients in Settings → Alerts → Email")
+	}
+	hostname, _ := os.Hostname()
+	return sendSMTP(&cfg.Email, notifTitle(hostname, subject), html)
+}
+
 func sendEmail(cfg *AlertConfig, subject, event, details, hostname string) error {
 	if cfg.Email.SMTP.Host == "" || len(cfg.Email.To) == 0 {
 		return nil
@@ -982,7 +1014,7 @@ var emailTmpl = template.Must(template.New("email").Parse(`<!DOCTYPE html>
         </tr>
         <tr>
           <td style="padding:10px 0;border-bottom:1px solid #2a2a35;color:#8e8e93;">Details</td>
-          <td style="padding:10px 0;border-bottom:1px solid #2a2a35;">{{.Details}}</td>
+          <td style="padding:10px 0;border-bottom:1px solid #2a2a35;white-space:pre-line;">{{.Details}}</td>
         </tr>
         <tr>
           <td style="padding:10px 0;color:#8e8e93;">Time</td>

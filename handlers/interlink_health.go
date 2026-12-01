@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -93,6 +94,12 @@ func interlinkCheckOne(ls config.LinkedServer, username string) interlinkHealth 
 		h.Cert = "missing"
 	case ls.TLSFingerprint == h.Live:
 		h.Cert = "ok"
+	case slices.Contains(ls.TLSFingerprintAlt, h.Live):
+		// A certificate the peer announced: seen now, so it becomes the pin.
+		if wpAppCfg != nil {
+			promoteSeenPin(wpAppCfg, ls.ID, h.Live)
+		}
+		h.Pinned, h.Cert = h.Live, "ok"
 	default:
 		// Nothing signed goes to a server that may not be the one we linked.
 		h.Cert = "changed"
@@ -324,6 +331,7 @@ func HandleInterlinkAcceptCert(appCfg *config.AppConfig) http.HandlerFunc {
 			jsonErr(w, http.StatusInternalServerError, "failed to save config")
 			return
 		}
+		syncPinGroups(appCfg)
 		audit.Log(audit.Entry{User: sess.Username, Role: sess.Role, Action: audit.ActionInterlinkLinked, Target: ls.Hostname, Result: audit.ResultOK,
 			Details: "TLS certificate accepted: " + req.Fingerprint + " (was " + old + ")"})
 		jsonOK(w, map[string]bool{"ok": true})

@@ -2060,36 +2060,32 @@ func updateRawQEMUSockets(rawQemu string, sockets int) string {
 	return strings.TrimSpace(rawQemu)
 }
 
-// smbiosAddString appends a key=value pair to parts, encoded so QEMU's
-// option parser AND Incus' raw.qemu argv tokenizer both see what we intend.
+// smbiosAddString appends a key=value pair to parts, encoded for QEMU's
+// option parser. Commas inside the value collide with QEMU's `,`-separated
+// key=value pairs; QEMU's documented escape is a doubled comma.
 //
-// Two distinct hazards:
-//
-//  1. Commas inside the value collide with QEMU's `,`-separated key=value
-//     pairs. QEMU's documented escape is a doubled comma, so we apply that.
-//
-//  2. Whitespace inside the value collides with Incus' raw.qemu tokenizer
-//     (it splits the string on whitespace before exec'ing QEMU, so a value
-//     with a space arrives as two argv elements and QEMU rejects the
-//     second one). There is no escape for this — Incus owns the argv
-//     boundary. We replace internal whitespace with `_` as a best-effort
-//     so the imported guest at least boots. The previous `.base64=on`
-//     trick was wrong: that companion option doesn't exist in QEMU
-//     (verified against QEMU 10.0.8 — `Invalid parameter 'manufacturer.base64'`),
-//     so values were unconditionally rejected at boot.
+// Whitespace is kept as-is: Incus tokenizes raw.qemu with shellquote.Split
+// (internal/server/instance/drivers/driver_qemu.go), so smbiosClauseArg
+// single-quotes the whole clause when it contains spaces or quote chars.
+// Before 6.11.30 spaces were turned into `_` on the wrong assumption that
+// Incus split on plain whitespace ("AMD Ryzen 7" became "AMD_Ryzen_7").
+// Control characters are dropped; they have no place in a DMI string.
 //
 // Empty values are skipped so QEMU falls back to firmware/board defaults.
 func smbiosAddString(parts *[]string, key, val string) {
+	val = strings.Map(func(r rune) rune {
+		if r == '\t' || r == '\n' || r == '\r' {
+			return ' '
+		}
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, val)
 	val = strings.TrimSpace(val)
 	if val == "" {
 		return
 	}
-	val = strings.Map(func(r rune) rune {
-		if r == ' ' || r == '\t' {
-			return '_'
-		}
-		return r
-	}, val)
 	val = strings.ReplaceAll(val, ",", ",,")
 	*parts = append(*parts, key+"="+val)
 }
@@ -2103,52 +2099,132 @@ func smbiosAddInt(parts *[]string, key string, val int) {
 	*parts = append(*parts, fmt.Sprintf("%s=%d", key, val))
 }
 
-// stripExistingSMBIOSClause removes any "-smbios <typePrefix>,…" or
-// "-smbios <typePrefix>" clause from a raw.qemu string while preserving
-// other -smbios clauses (different types) and unrelated raw.qemu content.
-//
-// Token-based: smbiosAddString guarantees no whitespace inside the value,
-// so we can rely on strings.Fields and treat each `-smbios <next-token>`
-// pair as a clause. The previous regex-style implementation used a marker
-// of " -smbios " (with a leading space), which silently failed to match a
-// clause sitting at position 0 — every Proxmox-imported VM ended up with
-// the type=1 clause duplicated on the next save.
-func stripExistingSMBIOSClause(rawQemu, typePrefix string) string {
-	fields := strings.Fields(rawQemu)
-	out := make([]string, 0, len(fields))
-	for i := 0; i < len(fields); i++ {
-		if fields[i] == "-smbios" && i+1 < len(fields) {
-			v := fields[i+1]
-			if strings.HasPrefix(v, typePrefix+",") || v == typePrefix {
-				i++ // skip the value too
-				continue
+// smbiosClauseArg renders a "-smbios <clause>" pair for raw.qemu, quoting
+// the clause for Incus' shellquote tokenizer when it contains whitespace,
+// quotes or backslashes. Everything inside single quotes is literal in
+// shell syntax, so the only escape needed is for a single quote itself,
+// which closes the quote, adds an escaped quote and reopens it.
+func smbiosClauseArg(parts []string) string {
+	clause := strings.Join(parts, ",")
+	if strings.ContainsAny(clause, " '\"\\") {
+		clause = "'" + strings.ReplaceAll(clause, "'", `'\''`) + "'"
+	}
+	return "-smbios " + clause
+}
+
+// rawQEMUToken is one argv element of a raw.qemu string as Incus will see
+// it (value, unquoted) plus its byte span in the original string so a
+// caller can cut it out without disturbing the quoting of its neighbours.
+type rawQEMUToken struct {
+	Value      string
+	Start, End int
+}
+
+// splitRawQEMU tokenizes raw.qemu the way Incus does (go-shellquote rules:
+// whitespace separates words, '…' is literal, "…" honours \\ \" \$ \`
+// escapes, a bare backslash escapes the next byte). Unterminated quotes
+// run to the end of the string rather than erroring: we only use this to
+// find and replace our own clauses, never to validate admin input.
+func splitRawQEMU(s string) []rawQEMUToken {
+	var toks []rawQEMUToken
+	i := 0
+	for i < len(s) {
+		for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+			i++
+		}
+		if i >= len(s) {
+			break
+		}
+		start := i
+		var b strings.Builder
+		for i < len(s) && !(s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+			switch c := s[i]; c {
+			case '\'':
+				i++
+				for i < len(s) && s[i] != '\'' {
+					b.WriteByte(s[i])
+					i++
+				}
+				i++ // closing quote
+			case '"':
+				i++
+				for i < len(s) && s[i] != '"' {
+					if s[i] == '\\' && i+1 < len(s) && strings.IndexByte("\\\"$`\n", s[i+1]) >= 0 {
+						i++
+					}
+					b.WriteByte(s[i])
+					i++
+				}
+				i++ // closing quote
+			case '\\':
+				if i+1 < len(s) {
+					i++
+					b.WriteByte(s[i])
+				}
+				i++
+			default:
+				b.WriteByte(c)
+				i++
 			}
 		}
-		out = append(out, fields[i])
+		if i > len(s) {
+			i = len(s)
+		}
+		toks = append(toks, rawQEMUToken{Value: b.String(), Start: start, End: i})
 	}
-	return strings.Join(out, " ")
+	return toks
+}
+
+// stripExistingSMBIOSClause removes any "-smbios <typePrefix>,…" or
+// "-smbios <typePrefix>" clause from a raw.qemu string while preserving
+// other -smbios clauses (different types) and unrelated raw.qemu content
+// byte-for-byte (including any quoting an admin wrote by hand).
+//
+// Quote-aware so a clause like -smbios 'type=4,version=AMD Ryzen 7' is
+// removed as one unit. Works at position 0 too (the old " -smbios "
+// marker lookup missed that and duplicated the clause on every save).
+func stripExistingSMBIOSClause(rawQemu, typePrefix string) string {
+	toks := splitRawQEMU(rawQemu)
+	out := ""
+	last := 0
+	join := func(a, b string) string {
+		a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+		if a == "" || b == "" {
+			return a + b
+		}
+		return a + " " + b
+	}
+	for i := 0; i < len(toks); i++ {
+		if toks[i].Value == "-smbios" && i+1 < len(toks) {
+			v := toks[i+1].Value
+			if strings.HasPrefix(v, typePrefix+",") || v == typePrefix {
+				out = join(out, rawQemu[last:toks[i].Start])
+				last = toks[i+1].End
+				i++
+			}
+		}
+	}
+	return join(out, rawQemu[last:])
 }
 
 // parseSMBIOSClause locates the first "-smbios <typePrefix>,…" clause in
 // rawQemu and returns its decoded key→value map. ok=false when no matching
 // clause exists, so callers can return nil rather than an empty struct.
 //
-// Round-trips two encodings written by smbiosAddString:
-//   - QEMU's doubled-comma escape (",," → literal ',').
-//   - Underscore-for-space substitution stays as-is (lossy on the read
-//     path; we have no way to know which underscores were originally
-//     spaces). That's fine — the UI will just show the underscore form.
+// Decodes shell quoting (via splitRawQEMU) and QEMU's doubled-comma escape.
+// Values written before 6.11.30 had spaces turned into `_`; those come back
+// as-is (we can't know which underscores were spaces) until the next save.
 //
 // Also still decodes the legacy "<key>.base64=on" companion option for
 // clauses written by versions ≤ 6.5.4 (which QEMU rejected at boot, but
 // users may still have those values cached in raw.qemu until they re-save).
 func parseSMBIOSClause(rawQemu, typePrefix string) (map[string]string, bool) {
-	fields := strings.Fields(rawQemu)
-	for i := 0; i < len(fields); i++ {
-		if fields[i] != "-smbios" || i+1 >= len(fields) {
+	toks := splitRawQEMU(rawQemu)
+	for i := 0; i < len(toks); i++ {
+		if toks[i].Value != "-smbios" || i+1 >= len(toks) {
 			continue
 		}
-		val := fields[i+1]
+		val := toks[i+1].Value
 		if !strings.HasPrefix(val, typePrefix+",") && val != typePrefix {
 			continue
 		}
@@ -2221,7 +2297,7 @@ func updateRawQEMUSMBIOSType1(rawQemu string, s *LXDSMBIOSType1) string {
 	if len(parts) == 1 {
 		return strings.TrimSpace(rawQemu)
 	}
-	return strings.TrimSpace(strings.TrimSpace(rawQemu) + " -smbios " + strings.Join(parts, ","))
+	return strings.TrimSpace(strings.TrimSpace(rawQemu) + " " + smbiosClauseArg(parts))
 }
 
 // parseRawQEMUSMBIOSType1 reads a raw.qemu string and decodes the type=1
@@ -2264,7 +2340,7 @@ func updateRawQEMUSMBIOSType2(rawQemu string, s *LXDSMBIOSType2) string {
 	if len(parts) == 1 {
 		return strings.TrimSpace(rawQemu)
 	}
-	return strings.TrimSpace(strings.TrimSpace(rawQemu) + " -smbios " + strings.Join(parts, ","))
+	return strings.TrimSpace(strings.TrimSpace(rawQemu) + " " + smbiosClauseArg(parts))
 }
 
 // parseRawQEMUSMBIOSType2 decodes the type=2 clause back into a struct.
@@ -2310,7 +2386,7 @@ func updateRawQEMUSMBIOSType4(rawQemu string, s *LXDSMBIOSType4) string {
 	if len(parts) == 1 {
 		return strings.TrimSpace(rawQemu)
 	}
-	return strings.TrimSpace(strings.TrimSpace(rawQemu) + " -smbios " + strings.Join(parts, ","))
+	return strings.TrimSpace(strings.TrimSpace(rawQemu) + " " + smbiosClauseArg(parts))
 }
 
 // parseRawQEMUSMBIOSType4 decodes the type=4 clause back into a struct.

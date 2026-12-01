@@ -207,6 +207,7 @@ type sdnDHCPStatusFile struct {
 
 type sdnDHCPSup struct {
 	confDir, hostsDir, statusPath, legacyLeases string
+	webProxyHosts                               string // the Web Proxy's names, copied into hostsDir
 	binary                                      string
 	children                                    map[string]*sdnDHCPChild
 	start                                       func(id, confPath string) (sdnDHCPProc, error)
@@ -311,9 +312,20 @@ func (s *sdnDHCPSup) sync(now time.Time) {
 		leases, _ := os.ReadFile(info.leaseFile)
 		writeIfChanged(filepath.Join(s.hostsDir, id), sdnDHCPHostsFile(string(leases), info, now))
 	}
+	// the Web Proxy's addresses (written by the portal)
+	if s.webProxyHosts != "" {
+		if b, err := os.ReadFile(s.webProxyHosts); err == nil {
+			writeIfChanged(filepath.Join(s.hostsDir, sdnWebProxyHostsRun), string(b))
+		} else {
+			os.Remove(filepath.Join(s.hostsDir, sdnWebProxyHostsRun)) //nolint:errcheck
+		}
+	}
 	// names of networks no longer served
 	if ents, err := os.ReadDir(s.hostsDir); err == nil {
 		for _, e := range ents {
+			if e.Name() == sdnWebProxyHostsRun {
+				continue
+			}
 			if _, ok := confs[e.Name()]; !ok && !strings.HasSuffix(e.Name(), ".tmp") {
 				os.Remove(filepath.Join(s.hostsDir, e.Name())) //nolint:errcheck
 			}
@@ -530,7 +542,7 @@ func sdnBinaryStamp(path string) string {
 // SDNDHCPSupervise is `zfsnas -sdn-dhcp` (never returns).
 func SDNDHCPSupervise() {
 	exe, _ := os.Executable()
-	s := &sdnDHCPSup{confDir: sdnDHCPDir, hostsDir: sdnHostsDir, statusPath: sdnDHCPStatusPath,
+	s := &sdnDHCPSup{confDir: sdnDHCPDir, hostsDir: sdnHostsDir, statusPath: sdnDHCPStatusPath, webProxyHosts: sdnWebProxyHosts,
 		legacyLeases: sdnLegacyLeasePath, binary: sdnBinaryStamp(exe), children: map[string]*sdnDHCPChild{}, start: sdnStartDnsmasq,
 		queryLog: sdnQueryLog, dnsPid: "/run/znas-sdn-dns/dnsmasq.pid", queryLogMax: 16 << 20,
 		reopen: func(pid int) { syscall.Kill(pid, syscall.SIGUSR2) }} //nolint:errcheck

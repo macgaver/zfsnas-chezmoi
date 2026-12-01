@@ -48,6 +48,14 @@ var (
 	liveAlertsCacheTTL = 10 * time.Second
 )
 
+// invalidateLiveAlerts drops the cache after a state change made from the UI
+// (e.g. the Web Proxy stopped or started), so the next poll is fresh.
+func invalidateLiveAlerts() {
+	liveAlertsMu.Lock()
+	liveAlertsCache = nil
+	liveAlertsMu.Unlock()
+}
+
 func deriveLiveAlerts(appCfg *config.AppConfig) []LiveAlert {
 	liveAlertsMu.Lock()
 	defer liveAlertsMu.Unlock()
@@ -123,6 +131,17 @@ func deriveLiveAlerts(appCfg *config.AppConfig) []LiveAlert {
 				ID: "iscsi-service", Severity: "danger",
 				Label: "iSCSI service is down",
 				Page:  "iscsi", System: hostname,
+			})
+		}
+	}
+
+	// --- Web Proxy down (system service; only when the feature is enabled) ---
+	if wpConfig != "" {
+		if why := system.WebProxyDownReason(wpConfig); why != "" {
+			alerts = append(alerts, LiveAlert{
+				ID: "webproxy-service", Severity: "danger",
+				Label: "Web Proxy is stopped", Message: why,
+				Page: "wp-hosts", System: hostname,
 			})
 		}
 	}

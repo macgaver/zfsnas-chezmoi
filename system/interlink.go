@@ -31,7 +31,7 @@ func interlinkClientFor(tlsFP string) *http.Client {
 			}
 			h := sha256.Sum256(cs.PeerCertificates[0].Raw)
 			got := hex.EncodeToString(h[:])
-			if got != pinned {
+			if got != pinned && !PinAccepts(pinned, got) {
 				return fmt.Errorf("interlink: TLS certificate fingerprint mismatch (want %s…, got %s…)",
 					pinned[:16], got[:16])
 			}
@@ -42,6 +42,63 @@ func interlinkClientFor(tlsFP string) *http.Client {
 		Timeout:   30 * time.Second,
 		Transport: &http.Transport{TLSClientConfig: tlsConf},
 	}
+}
+
+// ── Certificate changes announced by a peer ──────────────────────────────
+//
+// A peer that changes its portal certificate (a Let's Encrypt renewal every
+// ~60 days) tells its peers the new fingerprint first, over a call it makes
+// to them (their certificate, not its own, secures that call). Each link
+// then accepts its current pin and the few before or after it, so the switch
+// never breaks a link, whatever the order of events.
+
+var (
+	pinMu     sync.RWMutex
+	pinGroups = map[string]map[string]bool{} // any accepted fingerprint → the link's accepted set
+)
+
+// SetPinGroups loads the accepted fingerprints of every link: each group is
+// a link's current pin plus its alternates. The table is looked up by the
+// pin a client expects, so a fingerprint claimed by more than one link is
+// left out of it entirely: such a pin then matches only itself, and no link
+// can widen what is accepted for another link's pin.
+func SetPinGroups(groups [][]string) {
+	sets := make([]map[string]bool, 0, len(groups))
+	owners := map[string]int{}
+	for _, g := range groups {
+		set := map[string]bool{}
+		for _, fp := range g {
+			if fp != "" {
+				set[fp] = true
+			}
+		}
+		for fp := range set {
+			owners[fp]++
+		}
+		sets = append(sets, set)
+	}
+	m := map[string]map[string]bool{}
+	for _, set := range sets {
+		clean := map[string]bool{}
+		for fp := range set {
+			if owners[fp] == 1 {
+				clean[fp] = true
+			}
+		}
+		for fp := range clean {
+			m[fp] = clean
+		}
+	}
+	pinMu.Lock()
+	pinGroups = m
+	pinMu.Unlock()
+}
+
+// PinAccepts reports whether got is an accepted alternate of the pin.
+func PinAccepts(pinned, got string) bool {
+	pinMu.RLock()
+	defer pinMu.RUnlock()
+	return pinGroups[pinned][got]
 }
 
 // captureCertFingerprint returns the SHA-256 fingerprint of the TLS leaf cert
@@ -296,7 +353,7 @@ func InterlinkTLSConfigForRelay(tlsFP string) *tls.Config {
 			}
 			h := sha256.Sum256(cs.PeerCertificates[0].Raw)
 			got := hex.EncodeToString(h[:])
-			if got != pinned {
+			if got != pinned && !PinAccepts(pinned, got) {
 				return fmt.Errorf("interlink: TLS certificate fingerprint mismatch (want %s…, got %s…)",
 					pinned[:16], got[:16])
 			}
