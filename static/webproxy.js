@@ -44,6 +44,104 @@
   }
   const errText = r => (r && r.data && r.data.error) || 'Request failed';
 
+  // ── HTTP status codes: hover a code for what it means ──────────────────
+  // [short, longer explanation]. Unknown codes fall back to their class.
+  const HTTP_CODES = {
+    100: ['Continue', 'The server got the start of the request and the browser may send the rest (usually a large upload).'],
+    101: ['Switching protocols', 'The connection was upgraded, typically to a WebSocket for live updates. This is normal for apps with live views.'],
+    200: ['OK', 'The request worked and the page or file was sent.'],
+    201: ['Created', 'The request worked and something new was created on the app (an upload, a new record…).'],
+    204: ['No content', 'The request worked; the app had nothing to send back. Common for background saves and API calls.'],
+    206: ['Partial content', 'Only part of a file was sent, as the browser asked. Normal for video streaming and resumed downloads.'],
+    301: ['Moved permanently', 'The address has moved for good and the browser was sent to the new one. Browsers remember this redirect.'],
+    302: ['Found (redirect)', 'The browser was sent to another address for now — often to a sign-in page or after a form is submitted.'],
+    303: ['See other (redirect)', 'After an action (like a form or sign-in), the browser was sent to another page to view the result.'],
+    304: ['Not modified', 'The browser already had the latest copy in its cache, so nothing was sent again. Normal and saves bandwidth.'],
+    307: ['Temporary redirect', 'The browser was sent to another address for now, keeping the same kind of request.'],
+    308: ['Permanent redirect', 'The address has moved for good, keeping the same kind of request. Used by the proxy to send http:// visitors to https://.'],
+    400: ['Bad request', 'The request was malformed and the server refused it. Often a scanner or bot sending junk, sometimes a broken client or an oversized cookie.'],
+    401: ['Sign-in required', 'The page needs a user name and password (or a token) and none, or a wrong one, was given. Seeing a few is normal: browsers ask first, then send the password.'],
+    403: ['Forbidden', 'The visitor was recognised but is not allowed here — blocked by an access rule, a group, or the app itself.'],
+    404: ['Not found', 'The page or file does not exist at this address. A few are normal (old links, favicons); many in a row usually mean a bot probing for weaknesses.'],
+    405: ['Method not allowed', 'The address exists but does not accept this kind of request (for example a POST where only GET is allowed).'],
+    406: ['Not acceptable', 'The app cannot send the content in a format the browser said it accepts.'],
+    408: ['Request timeout', 'The visitor took too long to send the request, so the server gave up waiting. Often a slow or dropped connection.'],
+    409: ['Conflict', 'The request clashes with the current state in the app (for example editing something that changed meanwhile).'],
+    410: ['Gone', 'The page used to exist but was removed on purpose and will not come back.'],
+    411: ['Length required', 'The request did not say how big its body was and the server needs to know. See the “Disable chunked transfer” option if an app needs it.'],
+    413: ['Too large', 'The upload or request body is bigger than allowed. Raise the upload limit in the web address’s Advanced settings if it is a real upload.'],
+    414: ['Address too long', 'The URL is longer than the server accepts. Usually a bot or a broken link.'],
+    415: ['Unsupported type', 'The app does not accept the kind of data that was sent.'],
+    416: ['Range not satisfiable', 'The browser asked for a part of a file that does not exist (for example resuming past the end).'],
+    418: ['I’m a teapot', 'A joke code some apps use to brush off unwanted requests.'],
+    421: ['Misdirected request', 'The request reached a server that does not serve that name. Can happen when a browser reuses one connection for two addresses.'],
+    422: ['Unprocessable', 'The request was well formed but the app rejected its content (a form value failed a check).'],
+    425: ['Too early', 'The server refused to process a request that might be replayed.'],
+    426: ['Upgrade required', 'The app wants the client to switch to another protocol.'],
+    428: ['Precondition required', 'The app wants the request to be conditional, to avoid overwriting someone else’s change.'],
+    429: ['Too many requests', 'The visitor sent requests too fast and was slowed down by a rate limit.'],
+    431: ['Headers too large', 'The request headers (often cookies) are too big. Clearing the site’s cookies in the browser usually fixes it.'],
+    444: ['Connection closed', 'The proxy closed the connection without answering — what it does for unknown names and blocked visitors, to give scanners nothing.'],
+    451: ['Unavailable for legal reasons', 'The content is blocked for legal reasons.'],
+    494: ['Header too large', 'nginx refused the request because a header line was too long.'],
+    495: ['Client certificate error', 'The visitor’s client certificate could not be verified.'],
+    496: ['Client certificate missing', 'A client certificate was required and none was sent.'],
+    497: ['HTTP to HTTPS port', 'A plain http:// request was sent to the HTTPS port.'],
+    499: ['Visitor left', 'The visitor closed the connection before the answer was ready — they navigated away, cancelled, or the app was too slow for their patience.'],
+    500: ['Server error', 'The app crashed or hit a bug while handling the request. Look at the app’s own logs.'],
+    501: ['Not implemented', 'The app does not support this kind of request.'],
+    502: ['Bad gateway', 'The proxy could not get a valid answer from the app: it is stopped, crashed, restarting, or the target address or port is wrong.'],
+    503: ['Unavailable', 'The app (or the proxy) is temporarily unable to serve — starting up, in maintenance, or overloaded. Waiting for a certificate also shows this.'],
+    504: ['Gateway timeout', 'The app took too long to answer and the proxy gave up. The app may be overloaded or stuck; long tasks may need a longer timeout.'],
+    505: ['HTTP version not supported', 'The app refused the HTTP version used. The “Force HTTP/1.1” option can help with old apps.'],
+    507: ['Out of storage', 'The app could not save because its storage is full.'],
+    508: ['Loop detected', 'The app detected an endless loop while handling the request.'],
+    511: ['Network sign-in required', 'A network (like a hotel Wi-Fi portal) wants the visitor to sign in first.'],
+  };
+  const HTTP_CLASS = {
+    1: ['Informational', 'An interim answer; the real one follows.'],
+    2: ['Success', 'The request worked.'],
+    3: ['Redirect', 'The browser was sent elsewhere or told to use its cached copy.'],
+    4: ['Visitor-side error', 'The request was refused or could not be served because of something about the request or the visitor (missing page, no permission, bad input).'],
+    5: ['Server-side error', 'The app or the proxy failed to answer properly. Check that the app is running and look at its logs.'],
+  };
+  function httpInfo(code) {
+    const n = Number(code);
+    return HTTP_CODES[n] || HTTP_CLASS[Math.floor(n / 100)] || null;
+  }
+  // httpCode renders a status code that explains itself on hover.
+  function httpCode(code, style) {
+    if (code == null || code === '' || !Number(code)) return E(code == null ? '' : code);
+    return `<span class="wp-http" data-http="${Number(code)}"${style ? ` style="${style}"` : ''}>${Number(code)}</span>`;
+  }
+  window.wpHttpCode = httpCode;
+  let httpPop = null, httpAnchor = null;
+  function httpPopHide() { if (httpPop) httpPop.style.display = 'none'; httpAnchor = null; }
+  function httpPopShow(t) {
+    httpAnchor = t;
+    const n = Number(t.dataset.http), info = httpInfo(n);
+    if (!info) return;
+    if (!httpPop) { httpPop = document.createElement('div'); httpPop.className = 'wp-http-pop'; document.body.appendChild(httpPop); }
+    const cls = n >= 500 ? 'e5' : n >= 400 ? 'e4' : n >= 300 ? 'r3' : 'ok';
+    httpPop.innerHTML = `<div class="wp-http-h"><span class="wp-http-n ${cls}">${n}</span>${E(info[0])}</div><div class="wp-http-d">${E(info[1])}</div>`;
+    httpPop.style.display = 'block';
+    const r = t.getBoundingClientRect(), pw = httpPop.offsetWidth, ph = httpPop.offsetHeight;
+    let x = Math.min(Math.max(8, r.left), window.innerWidth - pw - 8);
+    let y = r.bottom + 6;
+    if (y + ph > window.innerHeight - 8) y = Math.max(8, r.top - ph - 6);
+    httpPop.style.left = x + 'px'; httpPop.style.top = y + 'px';
+  }
+  document.addEventListener('mouseover', e => {
+    const t = e.target && e.target.closest ? e.target.closest('.wp-http') : null;
+    if (t) httpPopShow(t); else httpPopHide();
+  });
+  // A scroll moves the popup with its code, or closes it once the mouse left.
+  document.addEventListener('scroll', () => {
+    if (!httpAnchor) return;
+    if (httpAnchor.isConnected && httpAnchor.matches(':hover')) httpPopShow(httpAnchor); else httpPopHide();
+  }, true);
+  document.addEventListener('click', httpPopHide, true);
+
   function fmtDate(iso) {
     if (!iso || iso.startsWith('0001')) return '';
     const d = new Date(iso);
@@ -100,6 +198,14 @@
   @media (max-width: 700px) { .wp-modal input[type=text], .wp-modal input[type=email], .wp-modal input[type=password], .wp-modal input[type=number] { font-size: 16px; } }
   .wp-hint { font-size: 12px; margin-top: 6px; color: var(--text-3); display: flex; gap: 6px; align-items: center; }
   .wp-hint.ok { color: var(--fw-allow, #30d158); } .wp-hint.bad { color: #ff453a; }
+  .wp-http { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .wp-http-pop { position: fixed; z-index: 100000; display: none; max-width: 320px; padding: 10px 12px; border-radius: 10px;
+    background: var(--surface, var(--bg-2, #1c1c1e)); color: var(--text-1, inherit); border: 1px solid var(--border, rgba(127,127,127,.3));
+    box-shadow: 0 8px 28px rgba(0,0,0,.28); pointer-events: none; font-size: 12px; line-height: 1.45; }
+  .wp-http-h { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; margin-bottom: 4px; }
+  .wp-http-n { font-variant-numeric: tabular-nums; padding: 1px 7px; border-radius: 6px; font-size: 12px; color: #fff; background: #30d158; }
+  .wp-http-n.r3 { background: #0a84ff; } .wp-http-n.e4 { background: #ff9f0a; } .wp-http-n.e5 { background: #ff453a; }
+  .wp-http-d { color: var(--text-2, inherit); opacity: .9; }
   .wp-adv { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 10px; }
   .wp-adv > summary { cursor: pointer; color: var(--text-2); font-size: 13px; margin-bottom: 8px; }
   .wp-job { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12px; max-height: 260px; overflow: auto; background: var(--surface2); border-radius: 9px; padding: 10px 12px; }
@@ -888,6 +994,9 @@
           <div><div id="wp-scheme"></div></div>
           <div style="display:flex;gap:6px"><input type="text" id="wp-oaddr" placeholder="192.168.2.50" style="flex:2"><input type="number" id="wp-oport" placeholder="8080" min="1" max="65535" style="flex:1"></div>
         </div>
+        <div id="wp-skipv-row" style="display:none;align-items:center;gap:10px;margin-top:10px"><div id="wp-skipv"></div>
+          <div>${lab('Don’t verify the app’s certificate', 'App certificate', 'By default the proxy only connects to an https app whose certificate is signed by a public authority, and answers <b>502</b> otherwise.<br><br>Most apps on a home network (vCenter, Proxmox, iDRAC/iLO, NAS and router admin pages…) use their <b>own self-signed certificate</b>: turn this on for them. The connection to the app stays encrypted; only the check of who signed its certificate is skipped. Visitors still get the proxy’s trusted certificate.')}
+          <div class="wp-sub">Turn on if the app uses its own (self-signed) certificate.</div></div></div>
         <div style="display:flex;align-items:center;gap:8px;margin-top:8px"><button type="button" class="fw-btn" id="wp-test">${icon('zap', 13)}Test</button><span class="wp-hint" id="wp-test-res" style="margin:0"></span></div></div>
       <div class="fw-field" data-path="group">${lab('Who can use it', 'Who can use it', '<b>Home network only</b>: nothing is reachable from the internet (recommended to start). <b>Internet (All)</b>: anyone can reach the address, so the app must have its own login.<br><br>On the Access &amp; users page you can create groups whose entries, read top to bottom, <b>allow</b>, ask to sign in (<b>Basic Auth</b> or a <b>Login Screen</b> with optional 2FA) or <b>deny</b> an IP address, a network, a country or your home networks. For example: your phone’s address open, Canada gets the login screen, everyone else refused.')}
         <div id="wp-group"></div><div class="wp-hint" id="wp-group-hint"></div></div>
@@ -931,6 +1040,13 @@
       if (!tval && target.kind === 'instance') { topts.unshift({ value: 'cur', label: target.ref + ' :' + target.port, section: 'Current' }); tval = 'cur'; }
     }
     let scheme = (target && target.scheme) || 'http';
+    // https app with its own (self-signed) certificate: skip the check.
+    let skipV = !!(h.target && h.target.skip_verify);
+    const skipRow = body.querySelector('#wp-skipv-row');
+    const setSkipV = v => { skipV = v; toggle(body.querySelector('#wp-skipv'), skipV, x => { skipV = x; body.querySelector('#wp-test-res').innerHTML = ''; }); };
+    setSkipV(skipV);
+    const effScheme = () => tval === 'other' ? scheme : (target && target.scheme) || '';
+    const drawSkipV = () => { skipRow.style.display = effScheme() === 'https' && !(target && target.kind === 'portal' && tval !== 'other') ? 'flex' : 'none'; };
     const other = body.querySelector('#wp-other');
     const iport = body.querySelector('#wp-iport'), iportIn = body.querySelector('#wp-iport-in');
     // VMs/containers and services: the port is the user's to confirm (a
@@ -946,12 +1062,12 @@
       tval = v; showOther(v === 'other');
       if (v.startsWith('t')) { const t = targets[+v.slice(1)]; target = { kind: t.kind, ref: t.ref || '', scheme: t.scheme, addr: t.kind === 'service' || t.kind === 'instance' ? '' : (t.addr || ''), port: t.port }; }
       if (v === 'other') target = null;
-      showOther(v === 'other');
+      showOther(v === 'other'); drawSkipV();
       body.querySelector('#wp-test-res').innerHTML = '';
     }, { search: true, width: 320, placeholder: 'Choose an app, service or address…' });
-    seg(body.querySelector('#wp-scheme'), [{ value: 'http', label: 'http' }, { value: 'https', label: 'https' }], scheme, v => { scheme = v; });
+    seg(body.querySelector('#wp-scheme'), [{ value: 'http', label: 'http' }, { value: 'https', label: 'https' }], scheme, v => { scheme = v; drawSkipV(); body.querySelector('#wp-test-res').innerHTML = ''; });
     if (target && target.kind === 'url') { body.querySelector('#wp-oaddr').value = target.addr; body.querySelector('#wp-oport').value = target.port; }
-    showOther(tval === 'other');
+    showOther(tval === 'other'); drawSkipV();
     // Group picker.
     let group = h.group || 'home';
     const gopts = () => cfg().groups.map(g => ({ value: g.id, label: g.name })).concat([{ value: '__new', label: '+ New access group…', section: ' ' }]);
@@ -1062,6 +1178,7 @@
       if (tval === 'other') {
         t = { kind: 'url', scheme, addr: body.querySelector('#wp-oaddr').value.trim(), port: +body.querySelector('#wp-oport').value || 0 };
       }
+      if (t) t = Object.assign({}, t, { skip_verify: t.scheme === 'https' && t.kind !== 'portal' && skipV });
       const mb = body.querySelector('#wp-maxbody').value.trim();
       return Object.assign({}, h, {
         fqdn: fqdn(),
@@ -1084,11 +1201,20 @@
       if (!addr && tval.startsWith('t')) { const t = targets[+tval.slice(1)]; addr = t.addr; }
       if (!addr) { res.className = 'wp-hint'; res.innerHTML = `${icon('info', 13)}This target has no address right now (is it running?)`; return; }
       res.className = 'wp-hint'; res.innerHTML = 'Testing…';
-      const r = await api('POST', '/api/webproxy/targets/test', { scheme: sch, addr, port });
+      // Same certificate check as the proxy (portal: an internal hop, never checked).
+      const skip = v.target.kind === 'portal' || !!v.target.skip_verify;
+      const r = await api('POST', '/api/webproxy/targets/test', { scheme: sch, addr, port, skip_verify: skip });
       if (!r.ok) { res.className = 'wp-hint bad'; res.innerHTML = `${icon('x-circle', 13)}${E(errText(r))}`; return; }
       const d = r.data;
+      if (d.cert_untrusted) {
+        res.className = 'wp-hint bad';
+        res.innerHTML = `${icon('x-circle', 13)}<span>The proxy would answer <b>502</b>: the app’s certificate is not trusted (${E(d.error)})${d.status ? `. Without the check it answers ${httpCode(d.status)}${d.title ? ' · ' + E(d.title) : ''}` : ''}. <a href="#" id="wp-skipv-on">Don’t verify it</a> if the app uses its own certificate.</span>`;
+        const a = res.querySelector('#wp-skipv-on');
+        if (a) a.onclick = ev => { ev.preventDefault(); setSkipV(true); body.querySelector('#wp-test').click(); };
+        return;
+      }
       res.className = 'wp-hint ' + (d.ok && d.status < 500 ? 'ok' : 'bad');
-      res.innerHTML = d.ok ? `${icon(d.status < 500 ? 'check-circle' : 'x-circle', 13)}${d.status}${d.title ? ' · ' + E(d.title) : ''} · ${d.ms} ms` : `${icon('x-circle', 13)}${E(d.error)}`;
+      res.innerHTML = d.ok ? `${icon(d.status < 500 ? 'check-circle' : 'x-circle', 13)}${httpCode(d.status)}${d.title ? ' · ' + E(d.title) : ''} · ${d.ms} ms` : `${icon('x-circle', 13)}${E(d.error)}`;
     };
 
     modal({ title: editing ? 'Edit ' + h.fqdn : 'Add web address', body, width: 600, buttons: [

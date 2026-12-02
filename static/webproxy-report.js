@@ -173,7 +173,7 @@
       ${rows.length ? rows.map(e => `<tr><td>${H.E(new Date(e.t).toLocaleTimeString())}</td><td>${H.E(e.n || e.h)}</td>
         <td>${H.E(e.loc ? 'home' : [e.ci, e.cc].filter(Boolean).join(', '))} <span class="fw-mono">${H.E(e.ip)}</span>${e.lbl ? ` <span class="wp-pill home">${H.E(e.lbl)}</span>` : ''}<div class="wp-sub">${H.E([e.dev, e.sw].filter(Boolean).join(' · '))}${e.usr ? ' · ' + H.E(e.usr) : ''}</div></td>
         <td class="fw-mono" style="max-width:280px;overflow:hidden;text-overflow:ellipsis">${e.tls ? '' : '<span class="wp-pill" title="Plain HTTP (port 80)">HTTP</span> '}${H.E((e.m || '') + ' ' + (e.u || ''))}</td>
-        <td style="color:${e.s >= 400 ? '#ff453a' : 'inherit'}">${e.s}</td><td>${H.E(decName(e.d))}</td></tr>`).join('') : '<tr><td colspan="6" class="fw-empty">Waiting for requests…</td></tr>'}
+        <td style="color:${e.s >= 400 ? '#ff453a' : 'inherit'}">${window.wpHttpCode ? window.wpHttpCode(e.s) : e.s}</td><td>${H.E(decName(e.d))}</td></tr>`).join('') : '<tr><td colspan="6" class="fw-empty">Waiting for requests…</td></tr>'}
       </tbody></table></div>${what.length ? `<div class="wp-sub" style="margin-top:6px">Showing: ${H.E(what.join(' · '))}</div>` : ''}`;
   }
 
@@ -259,7 +259,7 @@
         ${v.local ? '' : `<button class="fw-btn" id="wpv-ban" style="color:#ff453a">${H.icon('shield', 13)}Block this address</button>`}</div>` : ''}
       <div style="max-height:320px;overflow:auto"><table class="fw-table fw-dense"><thead><tr><th>Time</th><th>Request</th><th>Status</th><th>Size</th><th>Decision</th></tr></thead><tbody>
         ${evs.length ? evs.map(e => `<tr><td>${H.E(new Date(e.t).toLocaleTimeString())}</td><td class="fw-mono" style="max-width:300px;overflow:hidden;text-overflow:ellipsis" title="${H.E(e.u || '')}">${H.E((e.m || '') + ' ' + (e.n || '') + (e.u || ''))}</td>
-          <td style="color:${e.s >= 400 ? '#ff453a' : 'inherit'}">${e.s}</td><td>${fmtB(e.o)}</td><td>${H.E(decName(e.d))}</td></tr>`).join('') : '<tr><td colspan="5" class="fw-empty">Request details are kept for the retention period only.</td></tr>'}
+          <td style="color:${e.s >= 400 ? '#ff453a' : 'inherit'}">${window.wpHttpCode ? window.wpHttpCode(e.s) : e.s}</td><td>${fmtB(e.o)}</td><td>${H.E(decName(e.d))}</td></tr>`).join('') : '<tr><td colspan="5" class="fw-empty">Request details are kept for the retention period only.</td></tr>'}
       </tbody></table></div>`;
     const m = H.modal({ title: 'Visit', body, width: 760, buttons: [{ label: 'Close' }] });
     const sv = body.querySelector('#wpv-save');

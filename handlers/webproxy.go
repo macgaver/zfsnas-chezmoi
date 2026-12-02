@@ -9,8 +9,10 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -858,8 +860,10 @@ func HandleWebProxyTargets(w http.ResponseWriter, r *http.Request) {
 
 var reTitle = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 
-// HandleWebProxyTestTarget — POST /api/webproxy/targets/test {scheme, addr, port}
-// Fetches the page once from the NAS: status, <title>, latency.
+// HandleWebProxyTestTarget — POST /api/webproxy/targets/test {scheme, addr, port, skip_verify}
+// Fetches the page once from the NAS: status, <title>, latency. An https
+// certificate the proxy would refuse gives cert_untrusted (+ the status
+// without the check).
 func HandleWebProxyTestTarget(w http.ResponseWriter, r *http.Request) {
 	var t webproxy.Target
 	if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
@@ -875,20 +879,43 @@ func HandleWebProxyTestTarget(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusBadRequest, "enter a valid scheme and port")
 		return
 	}
+	u := fmt.Sprintf("%s://%s/", t.Scheme, netip.AddrPortFrom(a, uint16(t.Port)))
+	// Check the app's certificate the way nginx will (proxy_ssl_verify on,
+	// public authorities, name = the target address) unless skip_verify.
+	verify := t.Scheme == "https" && !t.SkipVerify
+	start := time.Now()
+	status, title, err := wpFetchTarget(u, !verify)
+	if err != nil && verify {
+		if why, ok := wpCertProblem(err); ok {
+			out := map[string]any{"ok": false, "cert_untrusted": true, "error": why}
+			if st, ti, err2 := wpFetchTarget(u, true); err2 == nil {
+				out["status"], out["title"] = st, ti
+			}
+			jsonOK(w, out)
+			return
+		}
+	}
+	if err != nil {
+		jsonOK(w, map[string]any{"ok": false, "error": "no answer: " + err.Error()})
+		return
+	}
+	jsonOK(w, map[string]any{"ok": true, "status": status, "title": title, "ms": time.Since(start).Milliseconds()})
+}
+
+// wpFetchTarget fetches u once: status and page <title>.
+func wpFetchTarget(u string, insecure bool) (int, string, error) {
 	client := &http.Client{
 		Timeout: 8 * time.Second,
 		Transport: &http.Transport{
 			Proxy:           nil,
 			DialContext:     (&net.Dialer{Timeout: 4 * time.Second}).DialContext,
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // reachability test only, the body is never trusted
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: insecure}, //nolint:gosec // only when the admin chose not to verify, as nginx will
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	start := time.Now()
-	resp, err := client.Get(fmt.Sprintf("%s://%s/", t.Scheme, netip.AddrPortFrom(a, uint16(t.Port))))
+	resp, err := client.Get(u)
 	if err != nil {
-		jsonOK(w, map[string]any{"ok": false, "error": "no answer: " + err.Error()})
-		return
+		return 0, "", err
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
@@ -899,7 +926,47 @@ func HandleWebProxyTestTarget(w http.ResponseWriter, r *http.Request) {
 			title = title[:120]
 		}
 	}
-	jsonOK(w, map[string]any{"ok": true, "status": resp.StatusCode, "title": title, "ms": time.Since(start).Milliseconds()})
+	return resp.StatusCode, title, nil
+}
+
+// wpCertProblem explains a certificate verification failure in plain words.
+func wpCertProblem(err error) (string, bool) {
+	var ua x509.UnknownAuthorityError
+	var he x509.HostnameError
+	var ci x509.CertificateInvalidError
+	switch {
+	case errors.As(err, &ua):
+		who := ""
+		if ua.Cert != nil {
+			who = ua.Cert.Issuer.CommonName
+			if who == "" && len(ua.Cert.Issuer.Organization) > 0 {
+				who = ua.Cert.Issuer.Organization[0]
+			}
+		}
+		if who != "" {
+			return "it is signed by “" + who + "”, not by a public authority", true
+		}
+		return "it is not signed by a public authority", true
+	case errors.As(err, &he):
+		names := ""
+		if he.Certificate != nil {
+			names = strings.Join(he.Certificate.DNSNames, ", ")
+		}
+		if names != "" {
+			return "it is made for " + names + ", not for the address " + he.Host, true
+		}
+		return "it is not made for the address " + he.Host, true
+	case errors.As(err, &ci):
+		if ci.Reason == x509.Expired {
+			return "it has expired or is not valid yet", true
+		}
+		return "it is not valid: " + ci.Error(), true
+	}
+	var ve *tls.CertificateVerificationError
+	if errors.As(err, &ve) {
+		return ve.Err.Error(), true
+	}
+	return "", false
 }
 
 // ── Certificates ─────────────────────────────────────────────────────────

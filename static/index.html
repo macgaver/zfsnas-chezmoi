@@ -724,16 +724,16 @@
 
     <!-- Mode selector — shown only when LXD is available -->
     <div class="sidebar-mode-selector" id="sidebar-mode-selector" style="display:none;">
-      <button class="sidebar-mode-btn active" id="mode-btn-storage" onclick="switchSidebarMode('storage')" data-label="Storage" aria-label="Storage">
+      <button class="sidebar-mode-btn active" id="mode-btn-storage" onclick="sidebarModeClick('storage')" data-label="Storage" aria-label="Storage">
         <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 98.96 122.88" width="14" height="14" fill="currentColor"><path d="M5.44,0h88.09c1.49,0,2.85,0.61,3.83,1.59l0.01,0.01c0.98,0.98,1.59,2.34,1.59,3.83v89.92v22.09c0,1.49-0.61,2.85-1.59,3.83l-0.01,0.01c-0.98,0.98-2.34,1.59-3.83,1.59H5.44c-1.5,0-2.86-0.61-3.84-1.59C0.61,120.3,0,118.94,0,117.44V95.36V5.44c0-1.49,0.61-2.85,1.59-3.83l0.01-0.01C2.59,0.61,3.95,0,5.44,0L5.44,0z M64.96,21.3h6.63c4.28,0,7.17,0.19,8.68,0.59c1.51,0.4,2.66,1.04,3.44,1.94c0.78,0.9,1.28,1.9,1.47,3c0.19,1.11,0.29,3.27,0.29,6.5v11.94c0,3.06-0.14,5.11-0.43,6.14c-0.29,1.03-0.79,1.85-1.5,2.43c-0.72,0.58-1.6,0.98-2.66,1.22c-1.05,0.23-2.64,0.35-4.76,0.35H64.96V21.3L64.96,21.3z M73.84,27.12v22.46c1.26,0,2.03-0.26,2.32-0.77c0.29-0.52,0.44-1.91,0.44-4.19V31.36c0-1.54-0.05-2.54-0.14-2.97c-0.1-0.44-0.32-0.75-0.67-0.96C75.45,27.22,74.8,27.12,73.84,27.12L73.84,27.12z M41.14,21.3h6.63c4.28,0,7.17,0.19,8.68,0.59c1.51,0.4,2.66,1.04,3.44,1.94c0.78,0.9,1.28,1.9,1.47,3c0.19,1.11,0.29,3.27,0.29,6.5v11.94c0,3.06-0.14,5.11-0.43,6.14c-0.29,1.03-0.79,1.85-1.5,2.43c-0.72,0.58-1.6,0.98-2.66,1.22c-1.05,0.23-2.64,0.35-4.76,0.35H41.14V21.3L41.14,21.3z M50.02,27.12v22.46c1.26,0,2.03-0.26,2.32-0.77c0.29-0.52,0.44-1.91,0.44-4.19V31.36c0-1.54-0.05-2.54-0.14-2.97c-0.1-0.44-0.32-0.75-0.67-0.96C51.62,27.22,50.97,27.12,50.02,27.12L50.02,27.12z M37.55,21.3v34.1h-8.88V41.09h-2.59V55.4H17.2V21.3h8.88v12.2h2.59V21.3H37.55L37.55,21.3z M74.51,104.48h11.45c0.58,0,1.05,0.48,1.05,1.05v4.03c0,0.57-0.48,1.05-1.05,1.05H74.51c-0.57,0-1.05-0.47-1.05-1.05v-4.03C73.46,104.95,73.93,104.48,74.51,104.48L74.51,104.48z M5.62,92.55h87.72V5.62H5.62V92.55L5.62,92.55z M93.34,98.17H5.62v19.09h87.72V98.17L93.34,98.17z"/></svg>
       </button>
-      <button class="sidebar-mode-btn" id="mode-btn-compute" onclick="switchSidebarMode('compute')" data-label="Compute" aria-label="Compute">
+      <button class="sidebar-mode-btn" id="mode-btn-compute" onclick="sidebarModeClick('compute')" data-label="Compute" aria-label="Compute">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M5 0a.5.5 0 0 1 .5.5V2h1V.5a.5.5 0 0 1 1 0V2h1V.5a.5.5 0 0 1 1 0V2h1V.5a.5.5 0 0 1 1 0V2A2.5 2.5 0 0 1 14 4.5h1.5a.5.5 0 0 1 0 1H14v1h1.5a.5.5 0 0 1 0 1H14v1h1.5a.5.5 0 0 1 0 1H14v1h1.5a.5.5 0 0 1 0 1H14A2.5 2.5 0 0 1 11.5 14v1.5a.5.5 0 0 1-1 0V14h-1v1.5a.5.5 0 0 1-1 0V14h-1v1.5a.5.5 0 0 1-1 0V14h-1v1.5a.5.5 0 0 1-1 0V14A2.5 2.5 0 0 1 2 11.5H.5a.5.5 0 0 1 0-1H2v-1H.5a.5.5 0 0 1 0-1H2v-1H.5a.5.5 0 0 1 0-1H2v-1H.5a.5.5 0 0 1 0-1H2A2.5 2.5 0 0 1 4.5 2V.5A.5.5 0 0 1 5 0zm-.5 3A1.5 1.5 0 0 0 3 4.5v7A1.5 1.5 0 0 0 4.5 13h7a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 11.5 3h-7zM5 6.5A1.5 1.5 0 0 1 6.5 5h3A1.5 1.5 0 0 1 11 6.5v3A1.5 1.5 0 0 1 9.5 11h-3A1.5 1.5 0 0 1 5 9.5v-3z"/></svg>
       </button>
-      <button class="sidebar-mode-btn" id="mode-btn-networking" onclick="switchSidebarMode('networking')" data-label="Virtual Infra" aria-label="Virtual Infra">
+      <button class="sidebar-mode-btn" id="mode-btn-networking" onclick="sidebarModeClick('networking')" data-label="Virtual Infra" aria-label="Virtual Infra">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M6 2a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm-1 0a1 1 0 1 0-2 0 1 1 0 0 0 2 0zm9 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm-1 0a1 1 0 1 0-2 0 1 1 0 0 0 2 0zM6 14a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm-1 0a1 1 0 1 0-2 0 1 1 0 0 0 2 0zm4-6a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm-1 0a1 1 0 1 0-2 0 1 1 0 0 0 2 0z"/><path fill-rule="evenodd" d="M3 3.5A.5.5 0 0 1 3.5 3h9a.5.5 0 0 1 0 1h-9A.5.5 0 0 1 3 3.5zm-1 5A.5.5 0 0 1 2.5 8h11a.5.5 0 0 1 0 1h-11A.5.5 0 0 1 2 8.5zm1 5A.5.5 0 0 1 3.5 13h9a.5.5 0 0 1 0 1h-9a.5.5 0 0 1-.5-.5z"/></svg>
       </button>
-      <button class="sidebar-mode-btn" id="mode-btn-firewall" onclick="switchSidebarMode('firewall')" data-label="Software Defined Networking" aria-label="Software Defined Networking" style="display:none;">
+      <button class="sidebar-mode-btn" id="mode-btn-firewall" onclick="sidebarModeClick('firewall')" data-label="Software Defined Networking" aria-label="Software Defined Networking" style="display:none;">
         <span data-icon="shield" data-icon-size="14" style="display:inline-flex;"></span>
       </button>
     </div>
@@ -788,6 +788,19 @@
         title="Workloads — expand to choose a VM / container"><span class="nav-icon" data-icon="server"></span></button>
     </div>
 
+    <!-- Web Proxy (PLANS/plan-web-proxy-acme.md), above Networking in the
+         Virtual Infra tree. Pages are created by static/webproxy.js. The wrap
+         follows the mode; the section itself shows once the optional feature
+         is enabled (webproxy.js toggles it). -->
+    <div id="nav-wp-wrap" style="display:none;">
+      <div id="nav-wp-section" style="display:none;">
+      <div class="sidebar-section" style="margin-top:0">Web Proxy</div>
+      <button class="nav-item" id="nav-wp-hosts" onclick="showPage('wp-hosts')"><span class="nav-icon" data-icon="globe"></span><span class="nav-label">Web addresses</span></button>
+      <button class="nav-item" id="nav-wp-report" onclick="showPage('wp-report')"><span class="nav-icon" data-icon="chart-bar"></span><span class="nav-label">Access report</span></button>
+      <button class="nav-item" id="nav-wp-access" onclick="showPage('wp-access')"><span class="nav-icon" data-icon="shield"></span><span class="nav-label">Access &amp; users</span></button>
+      <button class="nav-item" id="nav-wp-certs" onclick="showPage('wp-certs')"><span class="nav-icon" data-icon="lock"></span><span class="nav-label">Domains &amp; certs</span></button>
+      </div>
+    </div>
     <!-- Networking nav — shown only in networking mode -->
     <div id="nav-networking-section" style="display:none;">
       <div class="sidebar-section" id="nav-networking-root" style="margin-top:0;cursor:pointer;user-select:none;display:flex;align-items:center;justify-content:space-between;" onclick="showPage('lxd-networks');_setNetworkingRootActive()">
@@ -798,15 +811,6 @@
       <!-- Compact-mode stand-in: a single bridges icon; click to expand + pick one. -->
       <button class="nav-item compact-only" id="nav-net-compact" onclick="_sidebarTempExpand()"
         title="Bridges — expand to choose"><span class="nav-icon" data-icon="network"></span></button>
-      <!-- Web Proxy (PLANS/plan-web-proxy-acme.md). Pages are created by static/webproxy.js.
-           Shown only once the optional feature is enabled (webproxy.js toggles it). -->
-      <div id="nav-wp-section" style="display:none;">
-      <div class="sidebar-section">Web Proxy</div>
-      <button class="nav-item" id="nav-wp-hosts" onclick="showPage('wp-hosts')"><span class="nav-icon" data-icon="globe"></span><span class="nav-label">Web addresses</span></button>
-      <button class="nav-item" id="nav-wp-report" onclick="showPage('wp-report')"><span class="nav-icon" data-icon="chart-bar"></span><span class="nav-label">Access report</span></button>
-      <button class="nav-item" id="nav-wp-access" onclick="showPage('wp-access')"><span class="nav-icon" data-icon="shield"></span><span class="nav-label">Access &amp; users</span></button>
-      <button class="nav-item" id="nav-wp-certs" onclick="showPage('wp-certs')"><span class="nav-icon" data-icon="lock"></span><span class="nav-label">Domains &amp; certs</span></button>
-      </div>
     </div>
 
     <!-- Firewall nav (SDN) — shown only in firewall mode. Pages are created by static/sdn.js. -->
@@ -13837,7 +13841,8 @@ function _mSyncChrome(name) {
   if (titleEl) {
     let t = _M_TITLES[name];
     if (!t) {
-      const lbl = document.querySelector('#nav-' + name + ' .nav-label');
+      // name may come from the URL hash ("compute/vm1"): escape it.
+      const lbl = name ? document.querySelector('#nav-' + CSS.escape(name) + ' .nav-label') : null;
       t = (lbl && lbl.textContent.trim()) || (name ? name.charAt(0).toUpperCase() + name.slice(1) : '');
     }
     titleEl.textContent = t;
@@ -45906,6 +45911,8 @@ function _applySidebarModeUI(mode) {
   document.getElementById('nav-compute-section').style.display         = mode === 'compute'    ? '' : 'none';
   const netSection = document.getElementById('nav-networking-section');
   if (netSection) netSection.style.display = mode === 'networking' ? '' : 'none';
+  const wpWrap = document.getElementById('nav-wp-wrap');
+  if (wpWrap) wpWrap.style.display = mode === 'networking' ? '' : 'none';
   const dsSection = document.getElementById('nav-datastores-section');
   if (dsSection) dsSection.style.display = mode === 'networking' ? '' : 'none';
   // Services ride along with Compute, and only when the feature is available.
@@ -45913,13 +45920,15 @@ function _applySidebarModeUI(mode) {
   if (svcSection) svcSection.style.display = (mode === 'compute' && _servicesNavAvailable()) ? '' : 'none';
 }
 
-function switchSidebarMode(mode) {
+// keepPage: only switch the sidebar (its nav is refreshed); the caller shows
+// the page (sidebarModeClick restoring the mode's last view).
+function switchSidebarMode(mode, keepPage) {
   _applySidebarModeUI(mode);
   if (mode === 'compute') {
     refreshComputeNav();
     _enterComputeServices();
     const activePage = document.querySelector('.page:not(.hidden)');
-    if (activePage && !['page-dashboard','page-capacity','page-lxd','page-compute-instance',
+    if (!keepPage && activePage && !['page-dashboard','page-capacity','page-lxd','page-compute-instance',
                         'page-services','page-service-view'].includes(activePage.id)) {
       switchToLXDTable();
     }
@@ -45927,13 +45936,72 @@ function switchSidebarMode(mode) {
   if (mode === 'networking') {
     refreshNetworkingNav();
     refreshDatastoresNav();
-    showPage('lxd-networks');
-    _setNetworkingRootActive();
+    if (!keepPage) { showPage('lxd-networks'); _setNetworkingRootActive(); }
   }
-  if (mode === 'firewall') {
+  if (mode === 'firewall' && !keepPage) {
     const cur = document.querySelector('.page:not(.hidden)');
     if (!cur || !cur.id.startsWith('page-fw-')) showPage(typeof sdnFirstPage === 'function' ? sdnFirstPage() : 'fw-interfaces');
   }
+}
+
+// ── Last view per sidebar mode (this browser session) ────────────────────
+// Leaving a mode with its button remembers the page shown (and which
+// instance / datastore / bridge / service it was on); coming back with the
+// button reopens it. Programmatic switches (jump links) are not affected.
+// Kept in sessionStorage: per tab, survives a reload, gone with the tab.
+const _MODE_VIEWS_KEY = 'znas_mode_views';
+function _modeViewsLoad() {
+  try { return JSON.parse(sessionStorage.getItem(_MODE_VIEWS_KEY) || '{}') || {}; } catch (_) { return {}; }
+}
+function _modeViewsSave(v) {
+  try { sessionStorage.setItem(_MODE_VIEWS_KEY, JSON.stringify(v)); } catch (_) {}
+}
+function _captureCurrentView() {
+  const el = document.querySelector('.page:not(.hidden)');
+  const page = el && el.id && el.id.indexOf('page-') === 0 ? el.id.slice(5) : '';
+  return {
+    page,
+    instance:  page === 'compute-instance' && typeof _ciCurrentName !== 'undefined' ? _ciCurrentName : '',
+    instType:  page === 'compute-instance' && typeof _ciCurrentType !== 'undefined' ? _ciCurrentType : '',
+    datastore: page === 'datastore-detail' && typeof _currentDatastoreName !== 'undefined' ? _currentDatastoreName : '',
+    bridge:    page === 'bridge-detail' && typeof _currentBridgeName !== 'undefined' ? _currentBridgeName : '',
+    svc:       page === 'service-view' && typeof _svcViewId !== 'undefined' ? (_svcViewId || '') : '',
+  };
+}
+// Reopens a saved view; false when it cannot be shown any more.
+async function _restoreModeView(v) {
+  const p = v && v.page;
+  if (!p || p === 'login') return false;
+  if (p === 'services' || p === 'service-view') {
+    if (!_servicesNavAvailable()) return false;
+    if (p === 'service-view' && v.svc && typeof _svcCache !== 'undefined' && _svcCache.some(x => x && x.id === v.svc)) { openService(v.svc); return true; }
+    openServicesHome(); return true;
+  }
+  if (p === 'compute-instance' || p === 'datastore-detail' || p === 'bridge-detail') {
+    if (!window._lxdAvailable) return false;
+    await _relayRestoreView(v); // checks the item still exists, else its list page
+    return true;
+  }
+  if (p.startsWith('wp-') && !window._wpEnabled) return false;
+  if (p.startsWith('fw-') && !window._sdnEnabled) return false;
+  if (p.startsWith('lxd') && !window._lxdAvailable) return false;
+  if (!document.getElementById('page-' + p)) return false;
+  showPage(p);
+  if (p === 'lxd-networks' && typeof _setNetworkingRootActive === 'function') _setNetworkingRootActive();
+  return true;
+}
+// The sidebar mode buttons.
+async function sidebarModeClick(mode) {
+  const from = typeof _sidebarMode !== 'undefined' ? _sidebarMode : '';
+  if (mode === from) { switchSidebarMode(mode); return; } // same button: the mode's home
+  const views = _modeViewsLoad();
+  if (from) { views[from] = _captureCurrentView(); _modeViewsSave(views); }
+  const saved = views[mode];
+  if (!saved || !saved.page) { switchSidebarMode(mode); return; }
+  switchSidebarMode(mode, true);
+  let ok = false;
+  try { ok = await _restoreModeView(saved); } catch (_) { ok = false; }
+  if (!ok && _sidebarMode === mode) switchSidebarMode(mode);
 }
 
 function refreshComputeNav() {
