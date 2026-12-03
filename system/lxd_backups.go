@@ -245,7 +245,7 @@ func LXDInstanceLiveMetrics(name string) (*LXDInstanceMetrics, error) {
 //
 //	<pool-source>/<kind>/<name>
 //
-// Example:    NVMEPool/lxd-base/virtual-machines/ubuntu1
+// Example:    tank/lxd-base/virtual-machines/ubuntu1
 //
 // IMPORTANT: for VMs this dataset is mostly empty — the actual disk lives
 // in a SIBLING zvol named "<name>.block". Use LXDInstanceBackupDatasets
@@ -797,7 +797,7 @@ func lxdUnmaskBackupDatasets(moves []lxdMaskRename) {
 // its backup file".
 //
 // `dataset` is the destination ZFS filesystem dataset path (e.g.
-// "NVMEPool/lxd/virtual-machines/bkup--vm-1"). `srcPool` is the Incus
+// "tank/lxd/virtual-machines/bkup--vm-1"). `srcPool` is the Incus
 // storage-pool name the dataset was originally tagged with (e.g. "BigRaid5")
 // and `dstPool` is the destination pool name (e.g. "default"). `dstZFSSource`
 // is the ZFS source string of the destination Incus pool — used to fix the
@@ -1940,7 +1940,7 @@ func DeleteLocalBackup(vmID, datastore, snapshotName string) error {
 // v6.5.19+: tries TWO layouts before giving up:
 //
 //  1. Workload layout (canonical):  <srcDatastore>/ZNAS-Backups-Workload/<kind>/<bkup>
-//     `srcDatastore` here is a ZFS pool name (e.g. "BIGRAID5").
+//     `srcDatastore` here is a ZFS pool name (e.g. "backup").
 //  2. Legacy Incus layout:          <pool-source>/<kind>/<bkup>
 //     `srcDatastore` is an Incus storage-pool name whose source
 //     attribute resolves to "<zfs-pool>/<incus-dataset>".

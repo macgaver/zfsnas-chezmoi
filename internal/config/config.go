@@ -360,7 +360,7 @@ type LinkedServer struct {
 
 // PortalACMECert is the portal certificate managed through a Web Proxy.
 type PortalACMECert struct {
-	FQDN     string    `json:"fqdn"`          // e.g. "znas40.example.com"
+	FQDN     string    `json:"fqdn"`          // e.g. "nas.example.com"
 	Via      string    `json:"via,omitempty"` // "" = this server's Web Proxy; else the InterLink link ID
 	CertName string    `json:"cert_name"`     // file stem in config/certs/
 	Since    time.Time `json:"since"`

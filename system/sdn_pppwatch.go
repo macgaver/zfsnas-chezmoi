@@ -3,7 +3,7 @@ package system
 // PPPoE history from pppd's own log lines (journal tag "pppd"): link down
 // with the reason, redials the provider ignored, login refused, back up with
 // the public address and the downtime. It works whether or not the gateway
-// is monitored: on 2026-11-05 an outage on .3 left no trace but these lines.
+// is monitored: on 2026-11-05 an outage left no trace but these lines.
 
 import (
 	"bufio"

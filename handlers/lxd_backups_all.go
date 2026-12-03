@@ -393,7 +393,7 @@ func HandleInstantRestoreBackup(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		VMID         string `json:"vm_id"`
 		NewName      string `json:"new_name"`
-		Datastore    string `json:"datastore"`     // ZFS pool name (e.g. "BIGRAID5"); optional
+		Datastore    string `json:"datastore"`     // ZFS pool name (e.g. "backup"); optional
 		SnapshotName string `json:"snapshot_name"` // optional point-in-time; "" = latest
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

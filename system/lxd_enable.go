@@ -59,7 +59,7 @@ func bridgeKernelStanzaTail(c bridgeCandidate, k7 bool) string {
 			// stanza `pre-up` runs BEFORE that hook — so `ip link set <bridge>`
 			// at pre-up fails "Cannot find device", which ABORTS the whole
 			// bridge bring-up and the static/DHCP IP is never applied →
-			// the host disconnects (confirmed live on znas3, kernel 7.0.0-22,
+			// the host disconnects (confirmed live on a host, kernel 7.0.0-22,
 			// June 2026: /etc/network/interfaces.bad). post-up runs after the
 			// bridge exists AND after the IP is applied, and `|| true` makes
 			// the MAC-pin non-fatal so it can NEVER take the host's network
@@ -416,7 +416,7 @@ func primaryNetSnapshot() (*liveDeviceSnapshot, error) {
 // so the user can simply confirm the same values to reserve them statically.
 type EnableNetConfig struct {
 	Iface   string   `json:"iface"`
-	Address string   `json:"address"` // CIDR, e.g. "192.168.2.20/24"
+	Address string   `json:"address"` // CIDR, e.g. "192.168.1.20/24"
 	Gateway string   `json:"gateway"`
 	DNS     []string `json:"dns"`
 	IsDHCP  bool     `json:"is_dhcp"`

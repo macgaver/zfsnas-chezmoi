@@ -145,7 +145,7 @@ func sdnGatewayIfaceAddr(dev string) string {
 }
 
 // SDNDefaultRoute is the main table's IPv4 default route as ip arguments
-// ("via 192.168.2.254 dev enp5s0"), recorded at enable so disable can put
+// ("via 192.168.1.254 dev enp5s0"), recorded at enable so disable can put
 // it back once the gateway monitor no longer owns it.
 func SDNDefaultRoute() string {
 	out, _ := sdnRun.Run(nil, "ip", "-4", "-j", "route", "show", "default")

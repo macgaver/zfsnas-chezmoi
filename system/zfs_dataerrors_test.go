@@ -2,8 +2,8 @@ package system
 
 import "testing"
 
-// Fixtures are verbatim output from the real incident on 192.168.2.5
-// (BIGRAID5, 2026-08-17), which is the only reason we know the three entry
+// Fixtures are verbatim output from the real incident on a host
+// (2026-08-17), which is the only reason we know the three entry
 // forms that must be handled.
 
 const statusVerboseFixture = `  pool: BIGRAID5

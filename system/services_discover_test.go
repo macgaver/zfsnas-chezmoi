@@ -130,10 +130,10 @@ func TestGroupServicesIsDeterministic(t *testing.T) {
 
 // Address selection must be REACHABILITY-verified, not a guess.
 //
-// Real-world failure this fixes (observed on 192.168.2.5): an instance running
+// Real-world failure this fixes (observed on a host): an instance running
 // Docker has several addresses — its LAN NIC, a second VLAN NIC, plus docker0
 // and one bridge per compose network. Picking the "first" one is arbitrary: the
-// same host produced 192.168.2.44 on one pass and 10.128.8.44 on the next, and
+// same host produced 192.168.1.44 on one pass and 10.128.8.44 on the next, and
 // only one of them is routable from the ZNAS host. Services silently pointed at
 // an address that could never answer.
 func TestPickReachableAddrPrefersOneThatAnswers(t *testing.T) {

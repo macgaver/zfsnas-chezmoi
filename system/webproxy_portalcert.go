@@ -22,7 +22,7 @@ import (
 )
 
 // PortalHostLabel turns a host name into the first label of its portal
-// name: "ZNAS40.lan" → "znas40".
+// name: "NAS01.lan" → "nas01".
 func PortalHostLabel(hostname string) string {
 	h := strings.ToLower(strings.TrimSpace(hostname))
 	if i := strings.IndexByte(h, '.'); i > 0 {

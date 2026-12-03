@@ -497,7 +497,7 @@ func buildMapTopology(appCfg *config.AppConfig) mapTopology {
 	// ── Consumers: VMs / containers (only when virtualization is available) ─
 	if top.Server.VirtEnabled {
 		// Incus storage-pool name → its backing zfs source dataset (e.g.
-		// "default" → "NVMEPool/LXD-znas5"). A host may have several pools on
+		// "default" → "tank/LXD-nas1"). A host may have several pools on
 		// different zpools, so we resolve per instance, per disk device.
 		poolSource := map[string]string{}
 		for _, sp := range mustStoragePools() {

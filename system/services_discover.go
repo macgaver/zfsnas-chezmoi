@@ -240,7 +240,7 @@ func GroupServices(cs []DockerContainer, known func(DockerContainer) bool) []Dis
 //     to them, so a service pointed there can never load.
 //  2. A guest with two real NICs (a LAN address and a second VLAN) yields an
 //     arbitrary choice, and only one may be routable from this host. Observed in
-//     the field: the same instance reported 192.168.2.44 on one pass and
+//     the field: the same instance reported 192.168.1.44 on one pass and
 //     10.128.8.44 on the next.
 //
 // So we filter the obviously-wrong candidates and then VERIFY the rest by

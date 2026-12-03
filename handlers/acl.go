@@ -332,7 +332,7 @@ var aclStat = os.Stat
 // attached as a virtual disk — ACLs do not apply — and a path that no longer
 // exists (its dataset deleted) shares nothing: counting it pinned a false
 // warning on whatever dataset still holds the path, up to the pool's root
-// (.3 NVMEPool, 2026-12-03). A path the portal cannot read counts, so a real
+// (seen on a pool root, 2026-12-03). A path the portal cannot read counts, so a real
 // share is never missed.
 func virtiofsFolder(path string) bool {
 	st, err := aclStat(path)

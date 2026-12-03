@@ -8,8 +8,8 @@ import (
 // Swap device classification drives the card's warning. The distinction that
 // matters operationally: swap on a ZFS zvol makes a page-in traverse the ZFS
 // stack, and under pool load that fault can stall a VM for minutes. Observed on
-// znas5 (2026-08-21): five qemu tasks blocked >122 s in shmem_swapin_folio with
-// swap on NVMEPool/swap (/dev/zd160).
+// a host (2026-08-21): five qemu tasks blocked >122 s in shmem_swapin_folio with
+// swap on tank/swap (/dev/zd160).
 func TestClassifySwapDevice(t *testing.T) {
 	cases := []struct{ dev, want string }{
 		{"/dev/zram0", "zram"},
@@ -29,7 +29,7 @@ func TestClassifySwapDevice(t *testing.T) {
 	}
 }
 
-// Real /proc/swaps content from znas5 — sizes are in KiB.
+// Real /proc/swaps content from a host — sizes are in KiB.
 func TestParseProcSwaps(t *testing.T) {
 	in := `Filename				Type		Size		Used		Priority
 /dev/zd160                              partition	16777212	12850608	-1

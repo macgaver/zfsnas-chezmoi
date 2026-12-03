@@ -8,8 +8,8 @@ package system
 // read, and if swap lives on a ZFS zvol that read traverses the ZFS stack. Under
 // pool load the fault can take minutes.
 //
-// Observed on znas5, 2026-08-21: five qemu tasks blocked >122 s in
-// shmem_swapin_folio, 12 GiB of guest RAM parked on NVMEPool/swap, 80 GiB free.
+// Observed on a host, 2026-08-21: five qemu tasks blocked >122 s in
+// shmem_swapin_folio, 12 GiB of guest RAM parked on tank/swap, 80 GiB free.
 // The guests froze. Nothing was actively swapping — the pages had been evicted
 // during an earlier pressure episode and Linux never brings them back on its
 // own.

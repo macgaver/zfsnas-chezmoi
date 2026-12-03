@@ -48,7 +48,7 @@ func TestBridgeStanzaTailKernel6(t *testing.T) {
 // bridge during pre-up (the bridge_ports hook), and a stanza pre-up runs
 // BEFORE that hook, so `ip link set vmbr0` fails "Cannot find device" and
 // aborts the bridge bring-up → the IP is never applied and the host
-// disconnects (confirmed live on znas3, kernel 7.0.0-22, June 2026).
+// disconnects (confirmed live on a host, kernel 7.0.0-22, June 2026).
 // post-up runs after the bridge exists and after the IP is applied; `|| true`
 // guarantees a MAC-pin failure can never take the host's network down.
 func TestBridgeStanzaTailKernel7(t *testing.T) {

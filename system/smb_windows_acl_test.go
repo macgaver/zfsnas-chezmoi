@@ -19,7 +19,7 @@ import (
 //     Everyone `0x001201bf` — WRITE but NOT `DELETE` (0x10000) on files nor
 //     `DELETE_CHILD` (0x40) on directories — so only a file's owner could ever
 //     move/rename/delete it. A second user with full write got ACCESS_DENIED
-//     (verified on znas-debian2: the filesystem `mv` succeeded as the same user;
+//     (verified on a test VM: the filesystem `mv` succeeded as the same user;
 //     only Samba refused). That broke the common shared-folder workflow.
 //
 // Resolution (POSIX-mode, restoring the ≤6.6.28 behavior): emit no ACL VFS
@@ -155,7 +155,7 @@ func TestStripZfsaclKeepsOtherModules(t *testing.T) {
 	}
 }
 
-// TestStripZfsaclPreservesLeadingModules — the observed .5 config had catia
+// TestStripZfsaclPreservesLeadingModules — an observed config had catia
 // ahead of zfsacl; ordering of the survivors must not change.
 func TestStripZfsaclPreservesLeadingModules(t *testing.T) {
 	in := "   vfs objects = catia zfsacl fruit streams_xattr\n"

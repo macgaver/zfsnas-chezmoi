@@ -25,7 +25,7 @@ func aptTestEnv(t *testing.T, age time.Duration, run func(args []string) ([]byte
 	return &calls
 }
 
-// .5, 2026-12-03: a list older than a security update asked for a
+// 2026-12-03: a list older than a security update asked for a
 // replaced libevent (404). Stale list: refreshed first.
 func TestAptInstall_RefreshesStaleList(t *testing.T) {
 	calls := aptTestEnv(t, 3*time.Hour, func([]string) ([]byte, error) { return nil, nil })

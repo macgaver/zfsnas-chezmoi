@@ -7,8 +7,7 @@ import (
 )
 
 // Only a folder is a VirtIO-FS share: not an image file, not a path gone
-// with its dataset (.3 NVMEPool: deleted tutorial-lab images flagged the
-// pool root).
+// with its dataset (deleted lab VM images flagged the pool root).
 func TestVirtiofsFolder(t *testing.T) {
 	dir := t.TempDir()
 	img := filepath.Join(dir, "data2.img")

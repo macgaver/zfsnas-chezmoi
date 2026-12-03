@@ -1124,7 +1124,7 @@ fi`, disk.StorageVol)
 }
 
 // getLXDPoolSource parses `lxc storage show <pool>` and returns the ZFS dataset
-// name backing the pool (e.g. "NVMEPool/lxd-base"). Returns "" on any failure.
+// name backing the pool (e.g. "tank/lxd-base"). Returns "" on any failure.
 func getLXDPoolSource(poolName string) string {
 	out, err := exec.Command("incus", "storage", "show", poolName).Output()
 	if err != nil {

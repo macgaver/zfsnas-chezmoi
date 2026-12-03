@@ -8,7 +8,7 @@ import "testing"
 //
 // Before this, the Requisites page reported "zpool *", "zfs *", "smartctl *" …
 // as missing on every sudo-rs host whose grant was strictly WIDER than required.
-// Sample below is the real `sudo -l -n` output shape from znas3 (sudo-rs 0.2.13).
+// Sample below is the real `sudo -l -n` output shape from a host (sudo-rs 0.2.13).
 func TestSudoListGrantsBare(t *testing.T) {
 	rsList := `User zfsnas may run the following commands on znas3:
     (ALL) NOPASSWD: /usr/sbin/zpool, /usr/sbin/zfs, /usr/bin/systemctl reload smbd,

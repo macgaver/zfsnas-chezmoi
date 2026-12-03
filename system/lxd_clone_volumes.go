@@ -7,8 +7,8 @@ import (
 )
 
 // cloneVolumeName picks the clone's name for one of the source's custom
-// volumes, using the same rule as backup clone-restore: "vece-1-data1" for
-// clone "vece-2" becomes "vece-2-data1"; a name that does not contain the
+// volumes, using the same rule as backup clone-restore: "vm-1-data1" for
+// clone "vm-2" becomes "vm-2-data1"; a name that does not contain the
 // source instance name gets the clone name as a prefix.
 func cloneVolumeName(srcInstance, newInstance, vol string) string {
 	if strings.Contains(vol, srcInstance) {

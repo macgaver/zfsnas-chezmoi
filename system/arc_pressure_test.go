@@ -2,7 +2,7 @@ package system
 
 import "testing"
 
-// The figures seen on .216 (2026-10-07): 768 MiB maximum, 3.9 GB ARC, 3.77 GB
+// The figures seen on a host (2026-10-07): 768 MiB maximum, 3.9 GB ARC, 3.77 GB
 // of pinned metadata, ~930k cached inodes, 32 GB of RAM.
 func TestExplainARCPressureOverLimit(t *testing.T) {
 	s := &ARCStats{ARCSize: 3915894544, ARCMax: 805306368, TotalRAMBytes: 33328742400, ARCMetaUsed: 3771693840}

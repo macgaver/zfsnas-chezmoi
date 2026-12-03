@@ -721,7 +721,7 @@ func runBackupJob(ctx context.Context, job *lxdBackupJob, p config.LXDBackupPoli
 
 	if p.DestKind == "local" {
 		// v6.5.19+: local destinations use the workload layout too.
-		// DestPool is the ZFS pool name (e.g. "BIGRAID5"), NOT an Incus
+		// DestPool is the ZFS pool name (e.g. "backup"), NOT an Incus
 		// storage pool name. EnsureWorkloadParent creates
 		// "<pool>/ZNAS-Backups-Workload" + "/<kind>" with the chosen
 		// compression. Backups live there independent of Incus.

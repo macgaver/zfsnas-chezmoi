@@ -659,7 +659,7 @@ type promSample struct {
 // and parse a single sample per non-comment line. Lines that fail to
 // parse are silently dropped — partial output is better than no output.
 //
-// Metric-name normalization (added in v6.5.27 after the .5 host running
+// Metric-name normalization (added in v6.5.27 after a host running
 // Incus 6.0.5 reported empty graphs): when LXD was forked into Incus,
 // the Prometheus metric prefix changed from `lxd_*` to `incus_*`. Ubuntu
 // 26.04 ships Incus 6.0.5, which emits `incus_cpu_seconds_total`,

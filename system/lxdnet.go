@@ -355,7 +355,7 @@ func ListLXDNetworks() ([]LXDNetwork, error) {
 }
 
 // parseDefaultRouteIface pulls the device out of `ip route show default`
-// output, e.g. "default via 192.168.2.1 dev vmbr0 onlink" → "vmbr0".
+// output, e.g. "default via 192.168.1.1 dev vmbr0 onlink" → "vmbr0".
 // Split out from the command call so it can be tested without a host route.
 func parseDefaultRouteIface(routeOutput string) string {
 	for _, line := range strings.Split(routeOutput, "\n") {

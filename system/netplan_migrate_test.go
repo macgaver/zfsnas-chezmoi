@@ -9,7 +9,7 @@ import (
 // The NIC is emitted as `auto` (networking.service brings it up); the boot-hang
 // race is solved by hardenIfupdownBoot masking ifup@.service, not by switching
 // the keyword. `auto` is also required so later bridge/VLAN pre-up stanzas run.
-// Regression anchor for the znas3 slow-boot investigation (2026-06-06).
+// Regression anchor for a slow-boot investigation (2026-06-06).
 func TestRenderInterfacesFileUsesAuto(t *testing.T) {
 	out := renderInterfacesFile([]liveDeviceSnapshot{
 		{Name: "enp4s0f0", IPv4: "192.168.2.3/24", Gateway: "192.168.2.1", DNS: []string{"192.168.2.4"}},

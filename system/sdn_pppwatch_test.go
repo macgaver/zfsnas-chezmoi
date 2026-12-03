@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// The 2026-11-05 outage on .3, as pppd logged it.
+// A 2026-11-05 outage, as pppd logged it.
 func pppOutageFixture() []pppLine {
 	at := func(s string) time.Time {
 		t, _ := time.ParseInLocation("2006-01-02 15:04:05", "2026-11-05 "+s, time.Local)
@@ -188,7 +188,7 @@ func TestPPPPeerHangup(t *testing.T) {
 	if len(ev) != 1 || !strings.Contains(ev[0].Text, "the ISP closed the connection") {
 		t.Fatalf("peer hangup: %+v", ev)
 	}
-	// on .3 "Modem hangup" came after the echo failure: that reason stays
+	// there "Modem hangup" came after the echo failure: that reason stays
 	ev = feedAll(testPPPWatcher(), pppOutageFixture())
 	if !strings.Contains(ev[1].Text, "ISP stopped answering") {
 		t.Fatalf("echo reason overwritten: %q", ev[1].Text)

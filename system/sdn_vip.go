@@ -59,7 +59,7 @@ func SDNVIPStatus() map[string]SDNVIP {
 
 type sdnVIPEntry struct {
 	Device string `json:"device"`
-	Prefix string `json:"prefix"` // 192.168.2.1/24
+	Prefix string `json:"prefix"` // 192.168.1.1/24
 }
 
 // SDNReconcileVIPs brings the devices in line with the configuration (nil:

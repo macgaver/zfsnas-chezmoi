@@ -1288,8 +1288,8 @@ func rollbackInterfaces(targetPath, backupPath string) {
 const resolvedIfupHook = "/etc/network/if-up.d/resolved"
 
 // hardenIfupdownBoot removes the two boot-hang traps that surface after the
-// switch to ifupdown on Ubuntu 26.04. Confirmed live on a fresh install (znas3,
-// June 2026) where boot stalled ~5 min on networking.service/start and the
+// switch to ifupdown on Ubuntu 26.04. Confirmed live on a fresh install (June
+// 2026) where boot stalled ~5 min on networking.service/start and the
 // portal/sshd didn't come up until network-online.target finally gave up:
 //
 //  1. ifup runs /etc/network/if-up.d/resolved, which calls `resolvectl` over
@@ -1309,7 +1309,7 @@ const resolvedIfupHook = "/etc/network/if-up.d/resolved"
 //     needs, so After=dbus forms an ordering cycle; systemd breaks it by
 //     deleting a job — non-deterministically dbus.socket — which bricks D-Bus
 //     and makes boot WORSE and flaky (a lucky cycle-break boots fine, an
-//     unlucky one hangs 5 min). This was tried on znas3 and reverted.
+//     unlucky one hangs 5 min). This was tried and reverted.
 //
 //  2. udev's ifupdown-hotplug starts ifup@<dev>.service in parallel with
 //     networking.service's `ifup -a`; both race for /run/network/ifstate.<dev>.

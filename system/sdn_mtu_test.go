@@ -27,7 +27,7 @@ func TestSetStanzaMTU(t *testing.T) {
 	}
 }
 
-// .214, 2026-12-03: "2nodes-link" adopted the existing bridge vmbr1 with
+// 2026-12-03: a direct link between two hosts adopted the existing bridge vmbr1 with
 // MTU 9000; neither vmbr1 nor its port were changed. Now: both, in the
 // file and live, the port first.
 func TestSDNApplyMTU_AdoptedBridge(t *testing.T) {
