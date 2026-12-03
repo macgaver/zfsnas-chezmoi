@@ -4396,14 +4396,13 @@
                 <th class="lxd-sortable" style="width:120px;" data-net-table="bridges" data-net-key="ports_label" onclick="sortNetworksTable('bridges','ports_label')">Physical NIC<span class="sort-arrow"></span></th>
                 <th class="lxd-sortable" style="width:96px;" data-net-table="bridges" data-net-key="speed_mbps" onclick="sortNetworksTable('bridges','speed_mbps')">Speed<i class="info-tip" data-tip="The link speed the physical NIC has currently negotiated with its switch, read from the kernel (/sys/class/net/&lt;nic&gt;/speed).&#10;&#10;Shows a dash when there is nothing to report: the network has no physical port, or the port has no carrier — an unplugged NIC has negotiated nothing.&#10;&#10;For a NAT network this is the uplink it masquerades onto."></i><span class="sort-arrow"></span></th>
                 <th class="lxd-sortable" data-net-table="bridges" data-net-key="ipv4" onclick="sortNetworksTable('bridges','ipv4')">IPv4<span class="sort-arrow"></span></th>
-                <th class="lxd-sortable" data-net-table="bridges" data-net-key="ipv6" onclick="sortNetworksTable('bridges','ipv6')">IPv6<span class="sort-arrow"></span></th>
                 <th class="lxd-sortable" style="width:60px;" data-net-table="bridges" data-net-key="vm_count" onclick="sortNetworksTable('bridges','vm_count')">VMs<span class="sort-arrow"></span></th>
                 <th class="lxd-sortable" data-net-table="bridges" data-net-key="description" onclick="sortNetworksTable('bridges','description')">Description<span class="sort-arrow"></span></th>
                 <th style="width:40px;"></th>
               </tr>
             </thead>
             <tbody id="lxd-networks-tbody-bridges">
-              <tr><td colspan="9" style="text-align:center;color:var(--text-3);padding:32px;">Loading…</td></tr>
+              <tr><td colspan="8" style="text-align:center;color:var(--text-3);padding:32px;">Loading…</td></tr>
             </tbody>
           </table>
         </div>
@@ -4420,13 +4419,12 @@
                 <th class="lxd-sortable" style="width:150px;" data-net-table="others" data-net-key="ports_label" onclick="sortNetworksTable('others','ports_label')">Physical NIC<i class="info-tip" data-tip="For a VLAN or a bond: the physical port(s) it actually runs on, found by following it down through any bridge or bond.&#10;&#10;A physical port is its own NIC, so its row shows a dash."></i><span class="sort-arrow"></span></th>
                 <th class="lxd-sortable" style="width:96px;" data-net-table="others" data-net-key="speed_mbps" onclick="sortNetworksTable('others','speed_mbps')">Speed<i class="info-tip" data-tip="The link speed the physical NIC has currently negotiated with its switch, read from the kernel (/sys/class/net/&lt;nic&gt;/speed).&#10;&#10;Shows a dash when there is nothing to report: the network has no physical port, or the port has no carrier — an unplugged NIC has negotiated nothing.&#10;&#10;For a NAT network this is the uplink it masquerades onto."></i><span class="sort-arrow"></span></th>
                 <th class="lxd-sortable" data-net-table="others" data-net-key="ipv4" onclick="sortNetworksTable('others','ipv4')">IPv4<span class="sort-arrow"></span></th>
-                <th class="lxd-sortable" data-net-table="others" data-net-key="ipv6" onclick="sortNetworksTable('others','ipv6')">IPv6<span class="sort-arrow"></span></th>
                 <th class="lxd-sortable" data-net-table="others" data-net-key="nic_model" onclick="sortNetworksTable('others','nic_model')">Model<span class="sort-arrow"></span></th>
                 <th style="width:40px;"></th>
               </tr>
             </thead>
             <tbody id="lxd-other-networks-tbody">
-              <tr><td colspan="8" style="text-align:center;color:var(--text-3);padding:32px;">No other networks.</td></tr>
+              <tr><td colspan="7" style="text-align:center;color:var(--text-3);padding:32px;">No other networks.</td></tr>
             </tbody>
           </table>
         </div>
@@ -4542,10 +4540,6 @@
                     <input type="checkbox" id="cb-ipv4-nat" checked> Enable NAT masquerade
                   </label>
                 </div>
-              </div>
-              <div class="form-group">
-                <label class="form-label">IPv6 CIDR <span style="color:var(--text-3);font-size:11px;">(optional, leave blank for none)</span></label>
-                <input type="text" id="cb-ipv6" class="input" placeholder="fd00::1/64">
               </div>
             </div>
             <!-- VLAN/plain sub-fields -->
@@ -4917,6 +4911,12 @@
               <input type="checkbox" id="us-header-per-server" style="margin-top:2px;">
               <span><span style="font-size:13px;">A different top header on each server</span>
                 <span style="display:block;font-size:11px;color:var(--text-3);margin-top:2px;">Each server comes back with the top header you last used there, directly or through InterLink.</span></span>
+            </label>
+            <div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.07em;margin:4px 0 8px;">Dialogs</div>
+            <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:16px;cursor:pointer;">
+              <input type="checkbox" id="us-close-outside" style="margin-top:2px;">
+              <span><span style="font-size:13px;">Close a dialog when clicking outside it</span>
+                <span style="display:block;font-size:11px;color:var(--text-3);margin-top:2px;">Off: a dialog closes only with its own buttons or its ×, so a stray click never loses what you typed.</span></span>
             </label>
           </div>
           <div class="modal-footer">
@@ -35395,6 +35395,7 @@ function _showTermResumeMenu(bgCount) {
   };
   const escHandler = (e) => {
     if (e.key === 'Escape') {
+      e.preventDefault(); // one Esc, one thing: not the dialog too
       menu.remove();
       document.removeEventListener('mousedown', outside, true);
       document.removeEventListener('keydown', escHandler, true);
@@ -35514,6 +35515,7 @@ function _showNavTermModeMenu(ev) {
   };
   const escHandler = (e) => {
     if (e.key === 'Escape') {
+      e.preventDefault(); // one Esc, one thing: not the dialog too
       menu.remove();
       document.removeEventListener('mousedown', outside, true);
       document.removeEventListener('keydown', escHandler, true);
@@ -39539,6 +39541,83 @@ function applyBinaryUpdate(tag = null) {
 // the cursor. It also prevents an accidental close when a text selection drag
 // happens to end on the backdrop.
 let _modalBackdropMouseDownTarget = null;
+
+// Dialogs close on a click outside them only when the user turned that on
+// (User settings → Dialogs). Otherwise the click is stopped before any
+// handler sees it — the global one below, a dialog's own, the Firewall and
+// Web Proxy modal helpers — so no dialog is lost to a stray click. A dialog
+// background: .modal-backdrop, or a fixed full-window darkened layer
+// holding the dialog; transparent full-window layers (menus closing on an
+// outside click) are not dialogs.
+function _closeOnOutsideClick() {
+  return !!(typeof currentUser !== 'undefined' && currentUser && currentUser.preferences && currentUser.preferences.close_on_outside_click);
+}
+function _isDialogBackdrop(el) {
+  if (!el || el.nodeType !== 1) return false;
+  if (el.classList.contains('modal-backdrop')) return true;
+  if (!el.firstElementChild) return false;
+  const cs = getComputedStyle(el);
+  if (cs.position !== 'fixed') return false;
+  const r = el.getBoundingClientRect();
+  if (r.width < innerWidth - 4 || r.height < innerHeight - 4) return false;
+  const m = cs.backgroundColor.match(/rgba?\(([^)]+)\)/);
+  if (!m) return false;
+  const p = m[1].split(',').map(parseFloat);
+  return p.length < 4 || p[3] > 0;
+}
+window.addEventListener('click', function(e) {
+  if (_closeOnOutsideClick() || !_isDialogBackdrop(e.target)) return;
+  e.stopImmediatePropagation();
+  e.stopPropagation();
+}, true);
+
+// Esc closes the dialog on top, whatever "close when clicking outside" is set
+// to, the way a person would: its ×, else its Cancel or Close button — so the
+// dialog's own close logic runs. A dialog with neither (an apply in
+// progress) stays open. One Esc does one thing: an open list or menu closes
+// first, a handler that already used the key (preventDefault) wins, and a
+// terminal keeps its Esc. Runs last (window, bubbling).
+function _dlgVisible(el) {
+  if (!el || !el.isConnected) return false;
+  const cs = getComputedStyle(el);
+  if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0;
+}
+function _topDialog() {
+  const cands = [...document.querySelectorAll('.modal-backdrop'), ...document.body.children]
+    .filter((el, i, a) => a.indexOf(el) === i && _isDialogBackdrop(el) && _dlgVisible(el));
+  if (!cands.length) return null;
+  const z = el => parseInt(getComputedStyle(el).zIndex, 10) || 0;
+  let top = cands[0];
+  for (const el of cands) {
+    if (z(el) > z(top) || (z(el) === z(top) && (top.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))) top = el;
+  }
+  return top;
+}
+function _dialogCloseButton(dlg) {
+  const vis = [...dlg.querySelectorAll('button, [role=button], .modal-close')].filter(b => _dlgVisible(b) && !b.disabled);
+  return vis.find(b => b.classList.contains('modal-close'))
+    || vis.find(b => b.hasAttribute('data-cancel'))
+    || vis.find(b => /^(cancel|close|annuler|fermer)$/i.test((b.textContent || '').trim()));
+}
+window.addEventListener('keydown', function(e) {
+  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+  const ae = document.activeElement;
+  if (ae && ae.closest && ae.closest('.xterm')) return;
+  const menus = [...document.querySelectorAll('.cs-visible, .fw-picker-pop, .fw-menu')].filter(_dlgVisible);
+  if (menus.length) {
+    if (typeof window._csCloseAll === 'function') window._csCloseAll();
+    document.querySelectorAll('.fw-picker-pop, .fw-menu').forEach(m => m.remove());
+    e.preventDefault();
+    return;
+  }
+  const dlg = _topDialog();
+  const btn = dlg && _dialogCloseButton(dlg);
+  if (!btn) return;
+  e.preventDefault();
+  btn.click();
+});
 document.addEventListener('mousedown', function(e) { _modalBackdropMouseDownTarget = e.target; }, true);
 
 // Close any modal by clicking its backdrop (outside the dialog box).
@@ -41898,7 +41977,7 @@ function runReplicationTask(id, name) {
   document.addEventListener('keydown', e=>{
     if (e.key!=='Escape') return;
     const vp = document.getElementById(_mapCtx.viewport);
-    if (vp && vp.classList.contains('map-vp-fullwindow')) mapFullscreen();
+    if (vp && vp.classList.contains('map-vp-fullwindow')) { e.preventDefault(); mapFullscreen(); }
   });
 
   // ── Topology layer switch (Storage & Compute ↔ Networking) ──────────────────
@@ -44615,7 +44694,7 @@ function runReplicationTask(id, name) {
     const onOutside = (ev) => {
       if (!m.contains(ev.target)) _capTreeHideBrowseMenu();
     };
-    const onKey = (ev) => { if (ev.key === 'Escape') _capTreeHideBrowseMenu(); };
+    const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); _capTreeHideBrowseMenu(); } };
     setTimeout(() => {
       document.addEventListener('click', onOutside);
       document.addEventListener('keydown', onKey);
@@ -47942,7 +48021,7 @@ function _ciCtxCloseAll() {
   document.removeEventListener('keydown', _ciCtxOnKey);
 }
 function _ciCtxOnOutside(ev) { if (!_ciCtxMenus.some(m => m.contains(ev.target))) _ciCtxCloseAll(); }
-function _ciCtxOnKey(ev) { if (ev.key === 'Escape') _ciCtxCloseAll(); }
+function _ciCtxOnKey(ev) { if (ev.key === 'Escape') { ev.preventDefault(); _ciCtxCloseAll(); } }
 function _ciCtxNewMenu() {
   const dd = document.createElement('div');
   dd.className = 'row-menu-dropdown';
@@ -52039,7 +52118,7 @@ function _ciTermGearToggle() {
     document.removeEventListener('keydown', esc, true);
   };
   const outside = (e) => { if (!menu.contains(e.target) && e.target.id !== 'ci-term-gear-btn') close(); };
-  const esc = (e) => { if (e.key === 'Escape') close(); };
+  const esc = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
   setTimeout(() => {
     document.addEventListener('mousedown', outside, true);
     document.addEventListener('keydown', esc, true);
@@ -54082,6 +54161,8 @@ async function _lxdResetNVRAM(name) {
 function _bridgeLabel(name) {
   const obj = _lxdBridgeObjects.find(o => o.name === name);
   if (obj && obj.description) return `${obj.description} (${name})`;
+  // A Firewall bridge ("Allow VMs"): the name given to it there.
+  if (ifLabel(name) !== name) return `${ifLabel(name)} (${name})`;
   return name;
 }
 
@@ -56934,7 +57015,7 @@ function _ciDiskBurger(event, span) {
       if (menu.contains(e.target)) return;
       _ciCloseDiskBurger();
     };
-    const onKey = (e) => { if (e.key === 'Escape') _ciCloseDiskBurger(); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); _ciCloseDiskBurger(); } };
     document.addEventListener('click', onDocClick);
     document.addEventListener('keydown', onKey);
     menu._cleanup = () => {
@@ -62075,6 +62156,10 @@ function _zRepositionMenuAtCursor(dd, x, y) {
 // Usage: showToast(msg, type)  type = 'error' | 'success' | 'info'
 function showToast(msg, type = 'error') {
   const colors = { error: '#ff453a', success: '#22c55e', info: 'var(--accent)' };
+  const text = String(msg ?? '');
+  // A long error (a command's whole output, e.g. apt): it stays until closed
+  // and shows the lines that say what failed; the rest is one click away.
+  if (type === 'error' && (text.length > 180 || text.includes('\n'))) return _showLongErrorToast(text);
   const t = document.createElement('div');
   t.textContent = msg;
   t.style.cssText = `position:fixed;bottom:24px;right:24px;z-index:99999;padding:10px 18px;
@@ -62083,6 +62168,40 @@ function showToast(msg, type = 'error') {
     background:${colors[type] || colors.error};`;
   document.body.appendChild(t);
   setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 400); }, 3000);
+}
+
+function _showLongErrorToast(text) {
+  // apt and most tools mark their failures (E:, Err:, error:); apt's output
+  // may come as one line, so split before each marker too.
+  const lines = text.split(/\n|(?=\bE: )|(?=\bErr:\d)/).map(l => l.trim()).filter(Boolean);
+  const errs = lines.filter(l => /^(E:|Err:|error:|Error:|ERROR)/.test(l));
+  const summary = errs.length ? errs.slice(-3).join('\n') : (lines[lines.length - 1] || text).slice(0, 300);
+  const t = document.createElement('div');
+  t.style.cssText = `position:fixed;bottom:24px;right:24px;z-index:99999;padding:12px 14px 10px 18px;max-width:min(620px,calc(100vw - 48px));
+    border-radius:8px;font-size:13px;color:#fff;box-shadow:0 4px 16px rgba(0,0,0,.4);background:#ff453a;`;
+  t.innerHTML = `<div style="display:flex;gap:10px;align-items:flex-start;">
+      <div style="flex:1;min-width:0;"><div style="font-weight:700;margin-bottom:4px;">Something went wrong</div>
+        <div class="lt-sum" style="white-space:pre-wrap;word-break:break-word;font-family:monospace;font-size:12px;max-height:40vh;overflow:auto;"></div></div>
+      <button class="lt-x" title="Close" style="background:none;border:0;color:#fff;font-size:18px;line-height:1;cursor:pointer;padding:0 2px;">&times;</button></div>
+    <div style="text-align:right;margin-top:8px;"><button class="lt-more" style="background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;">Details</button></div>`;
+  t.querySelector('.lt-sum').textContent = summary;
+  t.querySelector('.lt-x').onclick = () => t.remove();
+  t.querySelector('.lt-more').onclick = () => {
+    const m = document.createElement('div');
+    m.className = 'modal-backdrop';
+    m.style.zIndex = '100000';
+    m.innerHTML = `<div class="modal" style="max-width:820px;width:calc(100vw - 32px);">
+      <div class="modal-header"><h3>Error details</h3><button class="modal-close" title="Close">&times;</button></div>
+      <div class="modal-body"><pre style="white-space:pre-wrap;word-break:break-word;font-size:12px;max-height:60vh;overflow:auto;margin:0;"></pre></div>
+      <div class="modal-footer"><button class="btn btn-primary">Close</button></div></div>`;
+    m.querySelector('pre').textContent = lines.join('\n');
+    const close = () => m.remove();
+    m.querySelector('.modal-close').onclick = close;
+    m.querySelector('.btn-primary').onclick = close;
+    m.onclick = e => { if (e.target === m) close(); };
+    document.body.appendChild(m);
+  };
+  document.body.appendChild(t);
 }
 
 </script>
@@ -64195,7 +64314,9 @@ function _fbOnKeyDown(ev) {
   if (ev.target && (ev.target.tagName === 'INPUT' || ev.target.tagName === 'TEXTAREA')) return;
   if (ev.key === 'Escape') {
     if (_fbOpenDropdown) { _fbCloseAnyDropdown(); ev.preventDefault(); return; }
-    _fbCtx.selection.clear(); fbRenderListing(); return;
+    // A selection is cleared first; with none, Esc closes the browser (global handler).
+    if (_fbCtx.selection.size) { _fbCtx.selection.clear(); fbRenderListing(); ev.preventDefault(); }
+    return;
   }
   if (ev.key === 'F11') {
     fbToggleMaximize(); ev.preventDefault(); return;
@@ -65018,6 +65139,8 @@ function openUserSettingsModal() {
   const tps = document.getElementById('us-theme-per-server'), hps = document.getElementById('us-header-per-server');
   if (tps) tps.checked = !!prefs.theme_per_server;
   if (hps) hps.checked = !!prefs.header_per_server;
+  const cos = document.getElementById('us-close-outside');
+  if (cos) cos.checked = !!prefs.close_on_outside_click;
   // Grouping dropdown — only meaningful when virtualization is available.
   const gg = document.getElementById('us-grouping-group');
   const gs = document.getElementById('us-lxd-grouping');
@@ -65045,6 +65168,7 @@ async function saveUserSettings() {
     theme_night:   tn ? tn.value : '',
     theme_per_server:  !!(document.getElementById('us-theme-per-server') || {}).checked,
     header_per_server: !!(document.getElementById('us-header-per-server') || {}).checked,
+    close_on_outside_click: !!(document.getElementById('us-close-outside') || {}).checked,
   });
   const old = (currentUser && currentUser.preferences) || {};
   try {
@@ -65088,13 +65212,13 @@ let _deleteBridgePendingName = '';
 async function loadLXDNetworks() {
   const tbodyBridges = document.getElementById('lxd-networks-tbody-bridges');
   if (!tbodyBridges) return;
-  tbodyBridges.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-3);padding:24px;">Loading…</td></tr>';
+  tbodyBridges.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-3);padding:24px;">Loading…</td></tr>';
   try {
     const res = await fetch('/api/incus/network-bridges');
     if (res.status === 404) {
       const al = document.getElementById('lxd-networks-alert');
       if (al) { al.textContent = 'No VM Networking detected'; al.classList.remove('hidden'); }
-      tbodyBridges.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-3);padding:24px;">No Bridge Network</td></tr>';
+      tbodyBridges.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-3);padding:24px;">No Bridge Network</td></tr>';
       return;
     }
     if (!res.ok) throw new Error(await res.text());
@@ -65106,7 +65230,7 @@ async function loadLXDNetworks() {
     const msg = e.message && e.message.includes('not found') ? null : e.message;
     const al = document.getElementById('lxd-networks-alert');
     if (al) { al.textContent = msg || 'No VM Networking detected'; al.classList.remove('hidden'); }
-    tbodyBridges.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-3);padding:24px;">'+(msg ? esc(msg) : 'No Bridge Network')+'</td></tr>';
+    tbodyBridges.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-3);padding:24px;">'+(msg ? esc(msg) : 'No Bridge Network')+'</td></tr>';
   }
 }
 
@@ -65121,8 +65245,8 @@ function renderLXDNetworksTable(nets) {
   const tbodyOther = document.getElementById('lxd-other-networks-tbody');
   if (!tbodyBridges || !tbodyOther) return;
   if (!nets || nets.length === 0) {
-    tbodyBridges.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-3);padding:32px;">Loading…</td></tr>';
-    tbodyOther.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-3);padding:32px;">No other networks.</td></tr>';
+    tbodyBridges.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-3);padding:32px;">Loading…</td></tr>';
+    tbodyOther.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-3);padding:32px;">No other networks.</td></tr>';
     return;
   }
   // ports_label backs the sortable "Physical NIC" column.
@@ -65238,7 +65362,6 @@ function _renderNetworkRow(n, opts) {
     <td>${portsEl}</td>
     <td>${speedEl}</td>
     <td style="font-family:monospace;font-size:12px;color:var(--text-2);">${esc(n.ipv4 || '—')}</td>
-    <td style="font-family:monospace;font-size:12px;color:var(--text-2);">${esc(n.ipv6 || '—')}</td>
     <td>${tag}${modelEl}</td>
     <td style="text-align:right;">${actionsEl}</td>
   </tr>`;
@@ -65249,7 +65372,6 @@ function _renderNetworkRow(n, opts) {
     <td>${portsEl}</td>
     <td>${speedEl}</td>
     <td style="font-family:monospace;font-size:12px;color:var(--text-2);">${esc(n.ipv4 || '—')}</td>
-    <td style="font-family:monospace;font-size:12px;color:var(--text-2);">${esc(n.ipv6 || '—')}</td>
     <td style="text-align:center;">${vmPill}</td>
     <td>${descEl}</td>
     <td style="text-align:right;">${actionsEl}</td>
@@ -66041,7 +66163,6 @@ async function openCreateBridgeModal() {
   document.getElementById('cb-desc').value = '';
   document.getElementById('cb-type').value = 'nat';
   document.getElementById('cb-ipv4').value = '';
-  document.getElementById('cb-ipv6').value = '';
   document.getElementById('cb-ipv4-nat').checked = true;
   document.getElementById('cb-iso-ipv4').value = '';
   document.getElementById('cb-iso-dhcp').checked = true;
@@ -66085,8 +66206,7 @@ async function submitCreateBridge() {
   if (bridgeType === 'nat') {
     req.ipv4_address = document.getElementById('cb-ipv4').value.trim() || 'none';
     req.ipv4_nat = document.getElementById('cb-ipv4-nat').checked;
-    const ipv6 = document.getElementById('cb-ipv6').value.trim();
-    req.ipv6_address = ipv6 || 'none';
+    req.ipv6_address = 'none'; // IPv4-only
   } else if (bridgeType === 'isolated') {
     req.ipv4_address = document.getElementById('cb-iso-ipv4').value.trim() || '';
     req.ipv4_dhcp = document.getElementById('cb-iso-dhcp').checked;
@@ -66152,12 +66272,6 @@ const _ebSettingsSpec = [
    tip:"Masquerade (NAT) outbound traffic from this bridge behind the host's IP — for an isolated/internal network.&#10;Turn OFF for a bridge that joins an existing network at Layer 2."},
   {key:'ipv4.dhcp.ranges', label:'IPv4 DHCP range', type:'text', placeholder:'whole subnet', dep:'ipv4.address',
    tip:"DHCP pool range(s), e.g. 10.0.0.100-10.0.0.200.&#10;Only used when IPv4 DHCP is ON; blank = hand out the whole subnet."},
-  {key:'ipv6.address', label:'IPv6 address', type:'text', placeholder:'none',
-   tip:"IPv6 address for the bridge, e.g. fd00::1/64.&#10;Blank (= 'none') for no IPv6."},
-  {key:'ipv6.dhcp', label:'IPv6 DHCP/SLAAC', type:'bool', dep:'ipv6.address',
-   tip:"Hand out IPv6 addresses (DHCPv6/SLAAC) on this bridge.&#10;Defaults ON when an IPv6 address is set."},
-  {key:'ipv6.nat', label:'IPv6 NAT', type:'bool', dep:'ipv6.address',
-   tip:"Masquerade IPv6 traffic from this bridge behind the host."},
   {key:'dns.mode', label:'DNS mode', type:'select', options:['managed','dynamic','none'],
    tip:"Built-in DNS for instances on this bridge:&#10;managed = A/AAAA records for instance names&#10;dynamic = also register the DHCP-supplied hostname&#10;none = no DNS records."},
   {key:'dns.domain', label:'DNS domain', type:'text', placeholder:'incus',
@@ -66174,13 +66288,11 @@ let _ebManaged = false;
 function _ebEffective(cfg, key) {
   if (cfg[key] != null && cfg[key] !== '') return cfg[key];
   const has4 = cfg['ipv4.address'] && cfg['ipv4.address'] !== 'none';
-  const has6 = cfg['ipv6.address'] && cfg['ipv6.address'] !== 'none';
   switch (key) {
     case 'ipv4.dhcp': case 'ipv4.nat': return has4 ? 'true' : 'false';
-    case 'ipv6.dhcp': case 'ipv6.nat': return has6 ? 'true' : 'false';
     case 'dns.mode':   return 'managed';
     case 'dns.domain': return 'incus';
-    case 'ipv4.address': case 'ipv6.address': return 'none';
+    case 'ipv4.address': return 'none';
     default: return '';
   }
 }
@@ -66221,7 +66333,8 @@ function openEditBridgeModal(name) {
   }
   // Advanced section = any keys not covered by the structured form.
   const known = new Set(_ebSettingsSpec.map(s => s.key));
-  _ebConfigPairs = Object.entries(net.config || {}).filter(([k]) => !known.has(k)).map(([k,v]) => ({k, v}));
+  // IPv4-only: IPv6 keys are never shown (saving turns IPv6 off).
+  _ebConfigPairs = Object.entries(net.config || {}).filter(([k]) => !known.has(k) && !k.startsWith('ipv6.')).map(([k,v]) => ({k, v}));
   _refreshEditBridgeConfigRows();
 
   const ubEl = document.getElementById('eb-used-by');
@@ -66282,10 +66395,9 @@ async function submitEditBridge() {
     // to 'auto', which would re-create a random subnet + DHCP — the exact footgun.
     const norm = (k,v) => (k.indexOf('address') >= 0 && v === '') ? 'none' : v;
     const v4on = (() => { const a = norm('ipv4.address', get('ipv4.address')); return !!a && a !== 'none'; })();
-    const v6on = (() => { const a = norm('ipv6.address', get('ipv6.address')); return !!a && a !== 'none'; })();
     _ebSettingsSpec.forEach(s => {
       const val = norm(s.key, get(s.key));
-      const relevant = !s.dep || (s.dep === 'ipv4.address' ? v4on : v6on);
+      const relevant = !s.dep || v4on;
       if (!relevant) {
         // Feature no longer applies (its address was cleared) — unset if it was explicitly stored.
         if (_ebStored[s.key] != null) config[s.key] = '';

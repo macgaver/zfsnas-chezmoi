@@ -61,9 +61,31 @@ func TestSDNIDSClassify(t *testing.T) {
 		{"192.168.2.50", "192.168.2.10", "TCP", []int{445}, "internal", true},
 		{"45.1.2.3", "69.156.169.77", "ICMP", []int{0}, "in", false}, // no ICMP rule
 	} {
-		dir, open := sdnIDSClassify(c, env, "wan", tc.src, tc.dst, tc.proto, tc.ports)
+		dir, open := sdnIDSClassify(c, env, "wan", "", tc.src, tc.dst, tc.proto, tc.ports)
 		if dir != tc.dir || open != tc.open {
 			t.Errorf("%s→%s %s %v: got %s/%v, want %s/%v", tc.src, tc.dst, tc.proto, tc.ports, dir, open, tc.dir, tc.open)
+		}
+	}
+}
+
+// Seen inside (a LAN, or a watched Incus network): the firewall already let
+// it in, whatever the WAN rules say.
+func TestSDNIDSClassifyInside(t *testing.T) {
+	c := &sdn.Config{Interfaces: []sdn.Interface{{ID: "wan", Device: "ppp0", Role: "wan"}, {ID: "lan", Device: "br0", Role: "lan"}}}
+	c.IDS.Networks = []sdn.IDSNetwork{{Name: "host-nat", Subnet: "10.156.105.1/24"}}
+	env := sdn.Env{}
+	for _, tc := range []struct {
+		iface, dev string
+		open       bool
+	}{
+		{"", "host-nat", true}, // after the forward, on the Incus network
+		{"lan", "br0", true},   // after the forward, on a LAN
+		{"wan", "ppp0", false}, // on the WAN, nothing opens 443
+		{"", "other0", false},  // an unknown device: the WAN rules decide
+	} {
+		dir, open := sdnIDSClassify(c, env, tc.iface, tc.dev, "45.1.2.3", "10.156.105.191", "TCP", []int{443})
+		if dir != "in" || open != tc.open {
+			t.Errorf("%s/%s: got %s/%v, want in/%v", tc.iface, tc.dev, dir, open, tc.open)
 		}
 	}
 }

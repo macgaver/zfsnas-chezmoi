@@ -270,11 +270,16 @@ func renderBridgeStanza(cfg HostBridgeConfig, keep []string) []string {
 		if cfg.Gateway != "" {
 			out = append(out, "    gateway "+cfg.Gateway)
 		}
-		if len(cfg.DNS) > 0 {
-			out = append(out, "    dns-nameservers "+strings.Join(cfg.DNS, " "))
-		}
+	}
+	// Kept without an address too (a port whose bridge now holds it): with
+	// resolvconf, this line may be the server's only DNS setting.
+	if cfg.Mode != "dhcp" && len(cfg.DNS) > 0 {
+		out = append(out, "    dns-nameservers "+strings.Join(cfg.DNS, " "))
 	}
 	out = append(out, keep...)
+	if !hasIPv6Off(keep) {
+		out = append(out, strings.TrimRight(ipv6OffLine(cfg.Name), "\n"))
+	}
 	return out
 }
 

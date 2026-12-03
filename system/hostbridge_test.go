@@ -175,7 +175,7 @@ func TestSetHostBridgeEndsWithSingleNewline(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(p)
-	if !strings.HasSuffix(string(b), "bridge_ports enp5s0\n") {
+	if !strings.Contains(string(b), "bridge_ports enp5s0\n") || !strings.HasSuffix(string(b), "net/ipv6/conf/vmbr0/disable_ipv6=1 || true\n") {
 		t.Fatalf("file must end with exactly one newline after the last line, got %q", string(b))
 	}
 	if strings.HasSuffix(string(b), "\n\n") {
@@ -214,5 +214,37 @@ func TestPendingMarkerLifecycle(t *testing.T) {
 	}
 	if err := ApplyHostBridge("vmbr9"); err == nil {
 		t.Fatal("applying with nothing pending must be refused")
+	}
+}
+
+// A port losing its address to its bridge keeps its DNS servers (with
+// resolvconf, the only DNS setting of a static server); DHCP brings its own.
+func TestSetHostBridgeConfigManualKeepsDNS(t *testing.T) {
+	path := withInterfaces(t, sampleInterfaces)
+	if err := SetHostBridgeConfig(HostBridgeConfig{Name: "vmbr1", Mode: "manual", DNS: []string{"10.0.0.1"}}); err != nil {
+		t.Fatal(err)
+	}
+	body := string(mustRead(path))
+	if !strings.Contains(body, "iface vmbr1 inet manual\n    dns-nameservers 10.0.0.1") || strings.Contains(body, "10.0.0.5/24") {
+		t.Fatalf("manual:\n%s", body)
+	}
+	if err := SetHostBridgeConfig(HostBridgeConfig{Name: "vmbr1", Mode: "dhcp", DNS: []string{"10.0.0.1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if body := string(mustRead(path)); strings.Contains(body, "dns-nameservers 10.0.0.1") {
+		t.Fatalf("dhcp:\n%s", body)
+	}
+}
+
+// IPv4-only: a stanza the editor writes turns IPv6 off, once.
+func TestSetHostBridgeConfigTurnsIPv6Off(t *testing.T) {
+	path := withInterfaces(t, sampleInterfaces)
+	for _, m := range []string{"static", "dhcp", "manual"} {
+		if err := SetHostBridgeConfig(HostBridgeConfig{Name: "vmbr0", Mode: m, Address: "192.168.1.50/24"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := strings.Count(string(mustRead(path)), "net/ipv6/conf/vmbr0/disable_ipv6=1"); n != 1 {
+		t.Fatalf("%d IPv6-off lines:\n%s", n, mustRead(path))
 	}
 }

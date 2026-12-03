@@ -189,6 +189,8 @@ func main() {
 			}
 		}
 	}()
+	// IPv4-only: interfaces configured before that rule lose IPv6 (once).
+	go system.IPv4OnlyCleanup()
 	handlers.StartSDNEventWatcher(appCfg)
 	// Intrusion detection: alert socket + store, daily rule updates, notifications.
 	sdnConfirmed := func() *sdn.Config {

@@ -53,8 +53,13 @@
     return [24, 16, 8, 0].map(sh => Math.floor(n / 2 ** sh) % 256).join('.') + '/' + bits;
   };
   const networks = () => ((F.cfg() && F.cfg().interfaces) || []).filter(i => i.role !== 'wan' && i.ipv4_mode === 'static' && i.ipv4 && i.ipv4.includes('/'))
-    .map(i => ({ id: i.id, name: i.name, color: i.color, cidr: netOf(i.ipv4) }));
-  const inNetwork = (a, n) => [a.src, a.dst, a.src_inside, a.dst_inside].some(ip => inNet(ip, n.cidr));
+    .map(i => ({ id: i.id, name: i.name, color: i.color, cidr: netOf(i.ipv4) }))
+    // the VMs & Containers networks intrusion detection watches (host-nat)
+    .concat((((F.cfg() && F.cfg().ids) || {}).networks || []).map(n => ({ id: 'incus:' + n.name, name: n.name, dev: n.name, incus: true,
+      cidr: n.subnet && n.subnet.includes('/') ? netOf(n.subnet) : '' })));
+  // a VMs & Containers network: only what Suricata saw on it (the WAN copy of a
+  // forward to one of its instances stays out)
+  const inNetwork = (a, n) => n.incus ? a.in_iface === n.dev : [a.src, a.dst, a.src_inside, a.dst_inside].some(ip => inNet(ip, n.cidr));
   function netMatch(a) {
     if (!netF) return true;
     const n = networks().find(x => x.id === netF);
@@ -70,7 +75,7 @@
   const ids = () => {
     const c = F.cfg();
     c.ids = c.ids || {};
-    ['interfaces', 'sources', 'categories', 'suppressed'].forEach(k => { c.ids[k] = c.ids[k] || []; });
+    ['interfaces', 'networks', 'sources', 'categories', 'suppressed'].forEach(k => { c.ids[k] = c.ids[k] || []; });
     return c.ids;
   };
 
@@ -144,10 +149,11 @@
   // ── settings page ──────────────────────────────────────────────────────
   function settingsHTML() {
     const s = ids(), admin = F.isAdmin(), c = F.cfg(), fwOn = (F.status() || {}).enabled;
-    const idle = () => { const w = (s.interfaces || []).length ? c.interfaces.filter(i => s.interfaces.includes(i.id)) : c.interfaces.filter(i => i.role === 'wan'); return w.length > 0 && w.every(i => i.disabled); };
+    const idle = () => { if ((s.networks || []).length) return false; const w = (s.interfaces || []).length ? c.interfaces.filter(i => s.interfaces.includes(i.id)) : c.interfaces.filter(i => i.role === 'wan'); return w.length > 0 && w.every(i => i.disabled); };
     if (!st) return '<div class="fw-empty">Loading…</div>';
     const u = st.update || {};
     const wans = c.interfaces.filter(i => i.role === 'wan');
+    const nets = s.networks || [];
     const watched = s.interfaces.length ? s.interfaces.map(ifaceById).filter(Boolean) : wans;
     const groups = (u.groups && u.groups.length ? u.groups : st.default_categories).slice().sort();
     const label = g => g.replace(/^emerging-/, '').replace(/_/g, ' ');
@@ -165,8 +171,8 @@
       ${u.error ? `<div class="fw-safemode" style="margin-top:10px">${F.icon('info', 16)}<div><b>Last rule download failed</b> — ${F.E(u.error)}</div></div>` : ''}
       <div class="fw-cards" style="margin-top:12px">
         <div class="fw-card"><div class="fw-card-h">${F.icon('network', 15)}<span class="fw-name">Watched interfaces</span></div>
-          <div class="fw-chips">${watched.map(i => `<span class="fw-pillx"><span class="fw-cdot" style="background:${F.C(i.color)}"></span>${F.E(i.name)}</span>`).join('') || '<span class="fw-note">No WAN yet</span>'}</div>
-          <div class="fw-note">${s.interfaces.length ? 'Chosen by you.' : 'Every WAN interface (default).'}</div>
+          <div class="fw-chips">${watched.map(i => `<span class="fw-pillx"><span class="fw-cdot" style="background:${F.C(i.color)}"></span>${F.E(i.name)}</span>`).join('')}${nets.map(n => `<span class="fw-pillx" title="VMs &amp; Containers network${n.subnet ? ' · ' + F.E(n.subnet) : ''}">${F.icon('server', 11)}${F.E(n.name)}</span>`).join('') || (watched.length ? '' : '<span class="fw-note">No WAN yet</span>')}</div>
+          <div class="fw-note">${s.interfaces.length ? 'Chosen by you' : 'Every WAN interface (default)'}${nets.length ? ', plus VMs &amp; Containers network' + (nets.length > 1 ? 's' : '') : ''}.</div>
           ${admin ? `<div class="fw-card-actions"><button class="fw-icon-btn" id="fw-ids-if">${F.icon('pencil', 12)}Choose</button></div>` : ''}</div>
         <div class="fw-card"><div class="fw-card-h">${F.icon('bell', 15)}<span class="fw-name">Notifications</span></div>
           <div style="font-size:12.5px;color:var(--text-2)">Send a ZNAS alert for IDS alerts of this severity or higher (Settings → Alerts → “Firewall intrusion detection”).</div>
@@ -219,11 +225,29 @@
     const ifb = root.querySelector('#fw-ids-if');
     if (ifb) ifb.onclick = () => {
       let sel = s.interfaces.slice();
+      const netSel = new Map((s.networks || []).map(n => [n.name, n]));
       const box = document.createElement('div');
-      box.innerHTML = '<p style="margin-top:0">None chosen = every WAN interface.</p><div class="fw-chips" id="fw-ids-ifc"></div>';
+      box.innerHTML = `<p style="margin-top:0">No interface chosen = every WAN interface. The networks below are watched as well.</p><div class="fw-chips" id="fw-ids-ifc"></div>
+        <div id="fw-ids-netw" style="margin-top:14px"><div class="fw-note">Loading VMs &amp; Containers networks…</div></div>`;
       F.ifaceChips(box.querySelector('#fw-ids-ifc'), sel, v => { sel = v; });
+      const nbox = box.querySelector('#fw-ids-netw');
+      F.api('GET', '/api/sdn/incus-networks').then(r => {
+        const live = r.ok ? (r.data || []) : [];
+        const fwDevs = new Set(F.cfg().interfaces.flatMap(i => [i.device, i.bridge_device].filter(Boolean))); // already among the interfaces above
+        const all = live.filter(n => !fwDevs.has(n.name)).map(n => ({ name: n.name, subnet: n.address, nat: n.nat, live: true }));
+        netSel.forEach(n => { if (!all.some(x => x.name === n.name)) all.push({ name: n.name, subnet: n.subnet, live: false }); });
+        if (!all.length) { nbox.innerHTML = ''; return; }
+        nbox.innerHTML = `<div style="font-weight:600;font-size:12.5px;margin-bottom:4px">VMs &amp; Containers networks</div>
+          <div class="fw-note" style="margin-bottom:6px">Incus keeps running their addresses, DHCP and NAT; intrusion detection only listens. Their instances count as your own network.</div>
+          <div class="fw-chips">${all.map(n => `<button type="button" class="fw-ichip${netSel.has(n.name) ? ' on' : ''}" data-ids-net="${F.E(n.name)}" title="${F.E(n.subnet || '')}${n.live ? '' : ' · no longer exists'}">${F.icon('server', 11)}${F.E(n.name)}${n.subnet ? ` <small style="opacity:.7">${F.E(n.subnet)}</small>` : ''}</button>`).join('')}</div>`;
+        nbox.querySelectorAll('[data-ids-net]').forEach(b => b.onclick = () => {
+          const n = all.find(x => x.name === b.dataset.idsNet);
+          if (netSel.has(n.name)) netSel.delete(n.name); else netSel.set(n.name, { name: n.name, subnet: n.subnet || '' });
+          b.classList.toggle('on', netSel.has(n.name));
+        });
+      });
       F.modal({ title: 'Watched interfaces', body: box, buttons: [{ label: 'Cancel' },
-        { label: 'Save to draft', cls: 'btn-primary', onClick: close => { close(); F.saveDraft(n => { n.ids.interfaces = sel; }); } }] });
+        { label: 'Save to draft', cls: 'btn-primary', onClick: close => { close(); F.saveDraft(n => { n.ids.interfaces = sel; n.ids.networks = [...netSel.values()].map(x => ({ name: x.name, subnet: x.subnet || '' })); }); } }] });
     };
     const ub = root.querySelector('#fw-ids-upd');
     if (ub) ub.onclick = async () => {
@@ -258,7 +282,9 @@
           <div style="margin-top:3px">${flag(a.dst_cc)}${host(a.dst, a.dst_inside)}${a.port_count > 1
           ? ` <small title="${F.E((a.ports || []).join(', ') + (a.port_count > (a.ports || []).length ? ', …' : ''))}" style="color:var(--accent-warn)">${F.E(a.port_count)} ports</small>`
           : (a.dst_port ? ':' + F.E(a.dst_port) : '')} <small style="color:var(--text-3)">${F.E(a.proto)}</small></div></td>
-        <td>${i ? `<span class="fw-pillx"><span class="fw-cdot" style="background:${F.C(i.color)}"></span>${F.E(i.name)}</span>` : F.E(typeof window.ifLabel === 'function' ? window.ifLabel(a.in_iface) : a.in_iface)}</td>
+        <td>${i ? `<span class="fw-pillx"><span class="fw-cdot" style="background:${F.C(i.color)}"></span>${F.E(i.name)}</span>`
+          : (ids().networks || []).some(n => n.name === a.in_iface) ? `<span class="fw-pillx" title="VMs &amp; Containers network">${F.icon('server', 11)}${F.E(a.in_iface)}</span>`
+          : F.E(typeof window.ifLabel === 'function' ? window.ifLabel(a.in_iface) : a.in_iface)}</td>
         <td class="fw-mono" data-v="${a.count || 0}">${F.E(F.fmtCount(a.count))}</td><td data-v="${new Date(a.last).getTime() || 0}" title="First seen ${F.E(F.fmtTime(a.first))}">${F.E(F.fmtTime(a.last))}</td>
         <td>${admin ? `<span style="display:inline-flex;gap:4px">
           <button class="fw-icon-btn" data-block="${k}" ${blocked(a.incoming ? a.src : a.dst) ? 'disabled title="Already blocked"' : ''} title="Block all traffic with ${F.E(a.incoming ? a.src : a.dst)}">${F.icon('x-circle', 12)}Block</button>
@@ -289,7 +315,8 @@
     if (nb) {
       const count = n => alerts.filter(a => inNetwork(a, n)).length;
       F.picker(nb, [{ value: '', label: 'All networks', section: 'Networks' }]
-        .concat(nets.map(n => ({ value: n.id, label: n.name, color: n.color, hint: n.cidr + ' · ' + count(n) + (count(n) === 1 ? ' alert' : ' alerts'), section: 'Networks' }))),
+        .concat(nets.map(n => ({ value: n.id, label: n.name, color: n.incus ? undefined : n.color, hint: (n.cidr ? n.cidr + ' · ' : '') + count(n) + (count(n) === 1 ? ' alert' : ' alerts'),
+          section: n.incus ? 'VMs & Containers networks' : 'Networks' }))),
         netF, v => { netF = v; keep('net', v); F.rerender(); }, { width: 360, placeholder: 'All networks' }); // a network since removed: everything is shown
       const btn = nb.querySelector('.fw-picker-btn');
       if (btn) btn.insertAdjacentHTML('afterbegin', F.icon('layers', 13)), btn.classList.toggle('fw-quick-on', nets.some(n => n.id === netF));

@@ -35,7 +35,8 @@ log "no IPv4 address 60s after boot — reverting to plain DHCP so the portal st
         n=$(basename "$d")
         [ -e "$d/device" ] || continue
         case "$n" in lo|vmbr*|lxdbr*|br-*|virbr*|docker*|veth*|tap*|tun*|bond*|team*) continue ;; esac
-        printf 'auto %s\niface %s inet dhcp\n\n' "$n" "$n"
+        printf 'auto %s\niface %s inet dhcp\n' "$n" "$n"
+        printf '    post-up sysctl -q -w net/ipv6/conf/%s/disable_ipv6=1 || true\n\n' "$n"   # IPv4-only
     done
 } > "$IF_FILE"
 : > "$MARKER"

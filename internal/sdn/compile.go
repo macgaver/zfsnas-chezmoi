@@ -169,12 +169,17 @@ func Compile(c *Config, env Env) (string, error) {
 		b.WriteString("\t\tiifname != @managed accept\n")
 		b.WriteString("\t\tct state established,related accept\n")
 		b.WriteString("\t\tct state invalid drop\n")
-		// Port forwards (SDN, Incus NAT proxies, Docker published ports):
-		// a translated connection was already allowed by its forward's own
-		// source restriction.
+		// Port forwards: the Firewall's own go through the rules of their
+		// inbound interface and default-deny, like any connection (each has
+		// its linked allow rule, see SyncForwardRules); a translated
+		// connection nobody here forwarded (reflection, Incus NAT proxies,
+		// Docker published ports) is accepted as before.
+		for _, l := range forwardDispatch(c, hook) {
+			fmt.Fprintf(&b, "\t\t%s\n", l)
+		}
 		b.WriteString("\t\tct status dnat accept\n")
 		if hook == "input" && c.Settings.AntiLockout && c.Settings.MgmtInterface != "" {
-			fmt.Fprintf(&b, "\t\t%s\n", antiLockoutLine(c.Settings.MgmtInterface, env))
+			fmt.Fprintf(&b, "\t\t%s\n", antiLockoutLine(c.MgmtDevice(), env))
 		}
 		if hook == "input" {
 			for _, l := range serviceAllowLines(c) {
@@ -200,6 +205,16 @@ func Compile(c *Config, env Env) (string, error) {
 	for _, in := range c.Interfaces {
 		chains = append(chains, struct{ name, iface string }{"in_" + in.ID, in.ID}, struct{ name, iface string }{"fw_" + in.ID, in.ID})
 	}
+	// Forwarded connections: the interface's rules, then default-deny.
+	for _, hook := range []string{"input", "forward"} {
+		pre := map[string]string{"input": "in", "forward": "fw"}[hook]
+		for _, id := range forwardIfaces(c) {
+			fmt.Fprintf(&b, "\tchain %s {\n\t\tjump any_%s\n\t\tjump %s_%s\n", forwardChain(hook, id), pre, pre, id)
+			fmt.Fprintf(&b, "\t\tmeta l4proto { tcp, udp } %s\n", blkUpdate(true, 0))
+			fmt.Fprintf(&b, "\t\tmeta l4proto != { tcp, udp } %s\n", blkUpdate(false, 0))
+			b.WriteString("\t\tcounter drop comment \"default-deny\"\n\t}\n")
+		}
+	}
 	for _, ch := range chains {
 		isInput := strings.HasPrefix(ch.name, "in_") || ch.name == "any_in"
 		fmt.Fprintf(&b, "\tchain %s {\n", ch.name)
@@ -223,6 +238,53 @@ func Compile(c *Config, env Env) (string, error) {
 	writeNAT(&b, c)
 	b.WriteString("}\n")
 	return b.String(), nil
+}
+
+// forwardChain names the chain a forwarded connection arriving on interface
+// ifaceID goes through ("pfin_<id>", "pffw_<id>").
+func forwardChain(hook, ifaceID string) string {
+	return map[string]string{"input": "pfin_", "forward": "pffw_"}[hook] + ifaceID
+}
+
+// forwardIfaces: the interfaces active port forwards arrive on, in
+// interface order.
+func forwardIfaces(c *Config) []string {
+	used := map[string]bool{}
+	for _, f := range c.PortForwards {
+		if f.Active() {
+			for _, id := range f.Interfaces {
+				used[id] = true
+			}
+		}
+	}
+	var out []string
+	for _, in := range c.Interfaces {
+		if used[in.ID] {
+			out = append(out, in.ID)
+		}
+	}
+	return out
+}
+
+// forwardDispatch: one line per active forward and inbound interface,
+// matching exactly what its DNAT produced (interface, translated, target
+// address and port), sending it to that interface's rules.
+func forwardDispatch(c *Config, hook string) []string {
+	var out []string
+	for _, f := range c.PortForwards {
+		if !f.Active() {
+			continue
+		}
+		for _, id := range f.Interfaces {
+			in := c.InterfaceByID(id)
+			if in == nil {
+				continue
+			}
+			out = append(out, joinParts(fmt.Sprintf("iifname %q ct status dnat", in.L3Device()), protoMatch(f.Protocol),
+				"ip daddr "+f.Target, "th dport "+f.TargetPorts, "jump "+forwardChain(hook, id), fmt.Sprintf("comment \"pf:%s\"", f.ID)))
+		}
+	}
+	return out
 }
 
 // SafeModeRuleset is loaded at boot when the confirmed config cannot be
@@ -250,7 +312,7 @@ func SafeModeRuleset(c *Config, env Env) string {
 	b.WriteString("\t}\n")
 	b.WriteString("\tchain input {\n\t\ttype filter hook input priority filter; policy accept;\n")
 	b.WriteString("\t\tiifname != @managed accept\n\t\tct state established,related accept\n")
-	if m := c.Settings.MgmtInterface; m != "" {
+	if m := c.MgmtDevice(); m != "" {
 		fmt.Fprintf(&b, "\t\tiifname %q tcp dport { %s } accept comment \"anti-lockout\"\n", m, ports)
 		fmt.Fprintf(&b, "\t\tiifname %q icmp type echo-request accept\n", m)
 		fmt.Fprintf(&b, "\t\tiifname %q udp sport 67 udp dport 68 accept\n", m)
@@ -300,6 +362,18 @@ func portList(env Env) string {
 		s[i] = strconv.Itoa(p)
 	}
 	return strings.Join(s, ", ")
+}
+
+// MgmtDevice is the device the management traffic enters on: the setting
+// names the port, and a port (or VLAN) carrying VMs hands it to its bridge.
+func (c *Config) MgmtDevice() string {
+	m := c.Settings.MgmtInterface
+	for _, in := range c.Interfaces {
+		if in.Device == m && !in.Disabled {
+			return in.L3Device()
+		}
+	}
+	return m
 }
 
 func antiLockoutLine(mgmt string, env Env) string {

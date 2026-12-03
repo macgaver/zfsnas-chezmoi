@@ -117,6 +117,7 @@ func HandleInstallPrereqs(w http.ResponseWriter, r *http.Request) {
 	aptInstallMu.Lock()
 	defer aptInstallMu.Unlock()
 
+	system.AptRefreshIfStale() // a stale list asks for versions already replaced (404)
 	args := append([]string{"apt-get", "install", "-y", "-q"}, missing...)
 	cmd := exec.Command("sudo", args...)
 	cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
@@ -341,12 +342,7 @@ func HandleInstallPackage(appCfg *config.AppConfig) http.HandlerFunc {
 			preConf.Stdin = strings.NewReader(nutConf)
 			preConf.Run()
 
-			nutCmd := exec.Command("sudo",
-				"apt-get", "install", "-y", "-q",
-				"-o", "Dpkg::Options::=--force-confold",
-				"nut", "nut-client")
-			nutCmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-			out, err := nutCmd.CombinedOutput()
+			out, err := system.AptInstall([]string{"-o", "Dpkg::Options::=--force-confold"}, "nut", "nut-client")
 			if err != nil {
 				jsonErr(w, http.StatusInternalServerError, string(out))
 				return
@@ -397,10 +393,7 @@ func HandleInstallPackage(appCfg *config.AppConfig) http.HandlerFunc {
 		// clear the NTFS dirty bit and patch BCD so imported Windows guests
 		// don't boot-loop into Windows RE every other start (v6.5.2+).
 		if req.Package == "proxmox-import-tools" {
-			pkgCmd := exec.Command("sudo", "apt-get", "install", "-y", "-q",
-				"sshpass", "qemu-utils", "ntfs-3g", "python3-hivex")
-			pkgCmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-			out, err := pkgCmd.CombinedOutput()
+			out, err := system.AptInstall(nil, "sshpass", "qemu-utils", "ntfs-3g", "python3-hivex")
 			if err != nil {
 				jsonErr(w, http.StatusInternalServerError, string(out))
 				return
@@ -432,9 +425,7 @@ func HandleInstallPackage(appCfg *config.AppConfig) http.HandlerFunc {
 			if withSuricata {
 				pkgs = append(pkgs, "suricata-update")
 			}
-			pkgCmd := exec.Command("sudo", append([]string{"apt-get", "install", "-y", "-q"}, pkgs...)...)
-			pkgCmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-			out, err := pkgCmd.CombinedOutput()
+			out, err := system.AptInstall(nil, pkgs...)
 			if withSuricata {
 				system.SDNDisableDistroSuricata() // the Firewall runs its own unit
 			}
@@ -457,9 +448,7 @@ func HandleInstallPackage(appCfg *config.AppConfig) http.HandlerFunc {
 		// configuration; the package's service starts on install and would
 		// sniff every interface with the stock rules — turn it off right away.
 		if req.Package == "suricata" {
-			pkgCmd := exec.Command("sudo", "apt-get", "install", "-y", "-q", "suricata", "suricata-update")
-			pkgCmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-			out, err := pkgCmd.CombinedOutput()
+			out, err := system.AptInstall(nil, "suricata", "suricata-update")
 			system.SDNDisableDistroSuricata()
 			if err != nil {
 				jsonErr(w, http.StatusInternalServerError, string(out))
@@ -471,9 +460,7 @@ func HandleInstallPackage(appCfg *config.AppConfig) http.HandlerFunc {
 			return
 		}
 
-		pkgCmd := exec.Command("sudo", "apt-get", "install", "-y", "-q", req.Package)
-		pkgCmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-		out, err := pkgCmd.CombinedOutput()
+		out, err := system.AptInstall(nil, req.Package)
 		if req.Package == "ddclient" {
 			system.SDNDisableDistroDDClient() // the Firewall runs its own unit
 		}

@@ -158,7 +158,7 @@ func SyncoidPrereqsInstalled() bool {
 // the syncoid binary). Combined output is returned for the install-progress
 // log.
 func InstallSyncoid() ([]byte, error) {
-	return exec.Command("sudo", "apt-get", "install", "-y", "-q", "sanoid").CombinedOutput()
+	return AptInstall(nil, "sanoid")
 }
 
 // RunSyncoidLocal replicates src → dst locally (no SSH). recursive=true sends

@@ -156,8 +156,9 @@ func TestCompile_NftCheck(t *testing.T) {
 }
 
 // Port forwards to Incus instances (NAT proxy devices) and Docker published
-// ports arrive as new, DNAT'd connections on a managed interface: until the
-// SDN NAT page owns them (phase 3) they must not hit default-deny.
+// ports arrive as new, DNAT'd connections on a managed interface: they must
+// not hit default-deny (their forward's source restriction decides) — only
+// the Internet interfaces' rules naming a source run before (below).
 func TestCompile_ForwardAcceptsDNAT(t *testing.T) {
 	got, _ := Compile(routerSample(), testEnv)
 	fw := chainBody(got, "forward")

@@ -181,7 +181,7 @@
       if (infoPop && infoPop.dataset.hover) infoTimer = setTimeout(closeInfo, 250);
     });
   }
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && infoPop) { e.stopPropagation(); closeInfo(); } }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && infoPop) { e.stopPropagation(); e.preventDefault(); closeInfo(); } }, true);
   // a scroll closes it — not the one that brought the button into view
   document.addEventListener('scroll', e => { if (infoPop && !infoPop.contains(e.target) && Date.now() - infoAt > 400) closeInfo(); }, true);
 
@@ -732,7 +732,8 @@
   }
 
   // ── Interfaces ─────────────────────────────────────────────────────────
-  const l3 = i => (i.kind === 'vlan' && i.allow_vms) ? (i.bridge_device || ('br-' + i.device).slice(0, 15)) : i.device;
+  // VLANs and network ports with "Allow VMs" are carried by a bridge.
+  const l3 = i => ((i.kind === 'vlan' || (i.kind === 'physical' && !i.owned)) && i.allow_vms) ? (i.bridge_device || ('br-' + i.device).slice(0, 15)) : i.device;
   function liveOf(dev) { return live.find(l => l.device === dev); }
   // PPPoE links and WireGuard tunnels are listed for their live address only.
   const isPort = l => l.kind !== 'ppp' && l.kind !== 'wireguard';
@@ -815,6 +816,30 @@
       } }] });
   }
 
+  // #200: the interface takes the bridge its port went into — same id (rules,
+  // DHCP, services follow), the bridge's own addressing (nothing is
+  // readdressed), and the management setting when it was this port.
+  function moveToBridge(id) {
+    const i = cfg().interfaces.find(x => x.id === id);
+    const L = i && (liveOf(l3(i)) || {});
+    const br = L && L.master;
+    if (!br) return;
+    const B = liveOf(br) || {};
+    const mgmt = cfg().settings && cfg().settings.mgmt_interface === i.device;
+    modal({ title: `Move ${E(i.name)} to ${E(br)}?`, body: `<p style="margin-top:0">The Firewall interface <b>${E(i.name)}</b> will use the bridge <b>${E(br)}</b> instead of the port ${E(i.device)} inside it. Its name, role, rules, DHCP and other services stay as they are.</p>
+      <p>Address: <b>${E(B.cfg_mode === 'static' ? (B.cfg_address || '') : B.cfg_mode === 'dhcp' ? 'DHCP' : 'none')}</b>, as ${E(br)} has it now — nothing is readdressed.${mgmt ? ` It stays the management interface (now ${E(br)}).` : ''}</p>
+      <p>Press Apply afterwards.</p>`,
+      buttons: [{ label: 'Cancel' }, { label: 'Move', cls: 'btn-primary', onClick: close => { close(); saveDraft(n => {
+        const x = n.interfaces.find(y => y.id === id);
+        if (!x) return;
+        if (n.settings && n.settings.mgmt_interface === x.device) n.settings.mgmt_interface = br;
+        x.device = br; x.kind = 'bridge';
+        x.ipv4_mode = B.cfg_mode === 'static' || B.cfg_mode === 'dhcp' ? B.cfg_mode : 'none';
+        x.ipv4 = B.cfg_mode === 'static' ? (B.cfg_address || '') : '';
+        x.gateway = B.cfg_mode === 'static' ? (B.cfg_gateway || '') : '';
+      }); } }] });
+  }
+
   function interfacesHTML() {
     const c = cfg();
     const mode = (c.settings && c.settings.mode) || 'monitor';
@@ -824,7 +849,17 @@
       const mgmt = c.settings && c.settings.mgmt_interface === i.device;
       const vipSet = new Set((i.virtual_ips || []).map(v => v.address)); // listed below, not as the interface's own address
       const own = (L.ipv4 || []).filter(a => !vipSet.has(a.split('/')[0]));
-      const ip = own.length ? own.join(', ') : (i.ipv4_mode === 'static' ? i.ipv4 + (i.disabled ? '' : ' (pending)') : ({ dhcp: 'DHCP', pppoe: 'from the provider (not connected)' }[i.ipv4_mode] || '—'));
+      // #200: a port the Firewall manages, since put into a bridge (by
+      // VMs & Containers): its address lives on the bridge now.
+      const inBr = !i.owned && i.kind === 'physical' && L.master ? L.master : '';
+      const brL = inBr ? (liveOf(inBr) || {}) : {};
+      const brTaken = inBr && c.interfaces.some(x => x.id !== i.id && (l3(x) === inBr || x.device === inBr));
+      const canMove = inBr && !brTaken && brL.kind === 'bridge' && !brL.incus;
+      const dhcp = i.ipv4_mode === 'dhcp';
+      const ip = own.length ? own.join(', ') + (dhcp ? ' (DHCP)' : '') : (inBr ? (i.ipv4_mode === 'static' ? i.ipv4 + ' — on ' + inBr : 'on ' + inBr)
+        : (i.ipv4_mode === 'static' ? i.ipv4 + (i.disabled ? '' : ' (pending)')
+          : dhcp ? (i.disabled ? 'DHCP' : 'No address yet (waiting for DHCP)')
+          : ({ pppoe: 'from the provider (not connected)' }[i.ipv4_mode] || '—')));
       const kind = { physical: 'Network port', vlan: `VLAN ${i.vlan_tag} on ${i.parent}`, bridge: 'Bridge', incus: 'VM network (Incus)', pppoe: `PPPoE on ${i.parent}`, wireguard: `WireGuard tunnel · UDP ${i.wg_listen_port}` }[i.kind] || i.kind;
       const n = usedBy(i.id);
       const inc = incusOf(i), incRuns = inc ? incusRuns(inc) : [];
@@ -839,9 +874,12 @@
         <div class="fw-kv"><span>Type</span><span>${E(kind)}${i.allow_vms ? ' · VMs allowed' : ''}${inc ? ` · ${i.kind === 'incus' ? '' : 'Incus network, '}${inc.instances} instance${inc.instances === 1 ? '' : 's'}` : ''}</span>
           ${incRuns.length ? `<span>Incus runs</span><span style="color:#ff9f0a" title="Incus serves this network itself, next to the Firewall. Turn it off in the bridge settings (Incus tag) unless you want it.">${E(incRuns.join(', '))}</span>` : ''}
           <span>Device</span><span class="fw-mono">${E(l3(i))}</span>
-          <span>IPv4</span><span class="fw-mono">${E(ip)}</span>
+          <span>IPv4</span><span class="fw-mono"${dhcp && !own.length && !inBr && !i.disabled ? ' style="color:#ff9f0a"' : ''}>${E(ip)}</span>
           <span>Link</span><span>${L.speed_mbps ? E(L.speed_mbps + ' Mb/s') : (L.state ? E(L.state) : (i.disabled ? 'disabled' : 'not created yet'))}${L.mac ? ` · <span class="fw-mono">${E(L.mac)}</span>` : ''}</span>
           <span>Traffic</span><span>↓ ${fmtBps(L.rx_bps)} · ↑ ${fmtBps(L.tx_bps)}</span></div>
+        ${inBr ? `<div class="fw-safemode" style="margin:8px 0 0;background:rgba(255,159,10,.10);border-color:rgba(255,159,10,.45);flex-direction:column;align-items:stretch;gap:8px"><div style="font-size:12.5px"><b>${E(L.device || i.device)} is now a port of bridge ${E(inBr)}</b>, which holds its address${(brL.ipv4 || []).length ? ' (' + E(brL.ipv4.join(', ')) + ')' : ''}. The Firewall still expects it on ${E(i.device)}: applying fails${mode === 'router' ? ', and its rules no longer see this traffic' : ''}.
+          ${canMove ? `Move this interface to ${E(inBr)}: its name, role, rules and services stay.` : brTaken ? `${E(inBr)} is already a Firewall interface: remove this one.` : ''}</div>
+          ${canMove && isAdmin() ? `<div><button class="fw-btn" data-mvbr="${E(i.id)}" style="white-space:nowrap">Move to ${E(inBr)}</button></div>` : ''}</div>` : ''}
         ${vipListHTML(i)}
         ${isAdmin() && i.kind === 'wireguard' ? `<div class="fw-card-actions"><button class="fw-icon-btn" onclick="showPage('fw-wireguard')">${icon('lock', 12)}Manage on the WireGuard page</button></div>` : ''}
         ${isAdmin() && i.kind !== 'wireguard' ? `<div class="fw-card-actions">
@@ -913,6 +951,7 @@
     const add = root.querySelector('#fw-add-iface');
     if (add) add.onclick = () => editInterface(null);
     root.querySelectorAll('[data-addvip]').forEach(b => b.onclick = () => editVIP(b.dataset.addvip, -1));
+    root.querySelectorAll('[data-mvbr]').forEach(b => b.onclick = () => moveToBridge(b.dataset.mvbr));
     root.querySelectorAll('[data-editvip]').forEach(b => b.onclick = () => { const [id, k] = b.dataset.editvip.split('|'); editVIP(id, Number(k)); });
     root.querySelectorAll('[data-delvip]').forEach(b => b.onclick = () => {
       const [id, k] = b.dataset.delvip.split('|'), i = c.interfaces.find(x => x.id === id), v = i && (i.virtual_ips || [])[Number(k)];
@@ -1088,11 +1127,17 @@
         <div class="fw-err" id="fwi-ip-err"></div>
         <div id="fwi-keep" class="fw-safemode" style="margin-top:8px;display:none">${icon('info', 16)}<div></div></div></div>
       <div class="fw-row2"><div class="fw-field"><label>MTU (optional)</label><input type="number" id="fwi-mtu" value="${E(it.mtu || '')}" placeholder="1500"></div>
-        <div class="fw-field" id="fwi-vms-f"><label>Virtual machines</label><label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text)"><input type="checkbox" id="fwi-vms" ${it.allow_vms ? 'checked' : ''}>Allow VMs/containers on this network</label></div></div>`;
+        <div class="fw-field" id="fwi-vms-f"><label>Virtual machines</label><label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text)"><input type="checkbox" id="fwi-vms" ${it.allow_vms ? 'checked' : ''}>Allow VMs/containers on this network</label>
+          <div id="fwi-vms-note" style="font-size:12px;color:var(--text-3);margin-top:4px"></div></div></div>`;
     const sync = () => {
       box.querySelector('#fwi-adopt-f').style.display = how === 'adopt' ? '' : 'none';
       box.querySelector('#fwi-vlan-f').style.display = how === 'vlan' ? '' : 'none';
-      box.querySelector('#fwi-vms-f').style.display = how === 'vlan' ? '' : 'none';
+      // VLANs, and network ports (not bridges or Incus networks: VMs join those already).
+      box.querySelector('#fwi-vms-f').style.display = how === 'vlan' || (how === 'adopt' && it.kind === 'physical') ? '' : 'none';
+      const br = it.device ? ('br-' + it.device).slice(0, 15) : 'a bridge';
+      box.querySelector('#fwi-vms-note').textContent = how === 'adopt' && it.kind === 'physical'
+        ? `The Firewall creates ${it.bridge_device || br} with ${it.device || 'this port'} inside and moves this address onto it. VMs and containers then pick it as their network. Turning the Firewall off later keeps it as a normal bridge.`
+        : '';
       box.querySelector('#fwi-static').style.display = it.ipv4_mode === 'static' && how !== 'pppoe' ? '' : 'none';
       box.querySelector('#fwi-pppoe-f').style.display = how === 'pppoe' ? '' : 'none';
       box.querySelector('#fwi-mode').parentElement.style.display = how === 'pppoe' ? 'none' : '';
@@ -1143,6 +1188,7 @@
         if (L.cfg_gateway) box.querySelector('#fwi-gw').value = L.cfg_gateway;
         modeSeg();
       }
+      sync();
     }, { placeholder: 'Choose a port…' });
     // A VLAN goes on the device that carries the tagged frames to the
     // switch: a network port (even one that is also in a bridge such as
@@ -1194,7 +1240,8 @@
           it.allow_vms = box.querySelector('#fwi-vms').checked;
           if (!it.name) it.name = 'VLAN' + it.vlan_tag;
         } else {
-          it.owned = false; it.allow_vms = false;
+          it.owned = false;
+          it.allow_vms = it.kind === 'physical' && box.querySelector('#fwi-vms').checked;
           if (!it.device) { box.querySelector('#fwi-dev-err').textContent = 'Choose a network port'; return; }
           if (!it.name) it.name = it.device;
         }
@@ -1501,7 +1548,7 @@
           lastGroup = r.interface;
           return `${hdr}<div class="fw-rule${r.enabled ? '' : ' fw-off'}${r.id === flashRule ? ' fw-flash' : ''}" data-idx="${idx}" title="${E(sentence(r).replace(/<[^>]+>/g, ''))}">
             <span class="fw-drag">${isAdmin() ? `<span class="fw-order-btn" role="button" tabindex="0" data-order="${idx}" title="Drag to reorder — or click for move options" aria-label="Move this rule">${icon('menu', 13)}</span>` : ''}</span>
-            <span class="fw-toggle${r.enabled ? ' on' : ''}" data-toggle="${idx}"></span>
+            ${r.forward ? `<span class="fw-toggle${r.enabled ? ' on' : ''}" style="opacity:.55;cursor:default" title="Follows its port forward (on when the forward is)"></span>` : `<span class="fw-toggle${r.enabled ? ' on' : ''}" data-toggle="${idx}"></span>`}
             <span class="fw-act ${E(r.action)}">${E(r.action)}</span>
             <span class="fw-proto">${E(PROTO[r.protocol] || r.protocol)}</span>
             <span class="fw-flow">${rulesTab === 'all' ? (() => { const ri = c.interfaces.find(i => i.id === r.interface);
@@ -1509,7 +1556,7 @@
               <span class="fw-arrow">→</span>
               ${epPill(r.destination, dc)}
               ${r.dst_ports ? `<span class="fw-port">: ${E(portsLabel(r.dst_ports))}</span>` : ''}</span>
-            <span class="fw-desc">${E(r.description || (rulesTab === 'all' ? (r.interface ? (ifaceById(r.interface) || {}).name : 'Any interface') : ''))}</span>
+            <span class="fw-desc">${r.forward ? `<span class="fw-badge none" style="margin-right:6px" title="Made by a port forward (NAT page): it lets that forward's connections in">${icon('link', 11)} NAT</span>` : ''}${E(r.description || (rulesTab === 'all' ? (r.interface ? (ifaceById(r.interface) || {}).name : 'Any interface') : ''))}</span>
             <span class="fw-logi" title="${r.log ? 'Logged' : ''}">${r.log ? icon('file', 13) : ''}</span>
             <button type="button" class="fw-hits fw-hitlink" data-hitlog="${idx}" title="${cnt.last_hit && !cnt.last_hit.startsWith('0001') ? 'Last hit ' + E(fmtTime(cnt.last_hit)) + ' — ' : ''}${r.log ? 'click to see the logged connections' : 'logging is off for this rule — click to turn it on'}">${spark(cnt.spark, r.action === 'allow' ? 'var(--fw-allow)' : 'var(--fw-block)')}${fmtCount(cnt.packets)}</button>
             ${rowActs('r', idx)}
@@ -1753,11 +1800,28 @@
   // from: index of a rule to clone — the new rule is prefilled from it and lands right below it.
   // preset: fields of a new rule (Auto groups → Block rule); such a rule
   // goes first among its interface's rules.
+  // A rule made by a port forward: it follows the forward, so it is changed
+  // there; here only its place (drag) and logging, or removing it.
+  const sdnFWApi = () => window.sdnFW || {};
+  function linkedRuleInfo(idx) {
+    const r = cfg().rules[idx];
+    const f = cfg().port_forwards.find(x => x.id === r.forward) || {};
+    modal({ title: 'Rule of a port forward', body: `<p style="margin-top:0">${sentence(r)}</p>
+      <p>It lets in the connections of the port forward <b>${E(f.description || (f.protocol + ' ' + f.pub_ports))}</b>. Its interface, protocol, source and destination follow that forward: change them on the NAT page.</p>
+      <p>Here you can move it (rules above it win: a block list placed above stops those addresses) and log what it matches.</p>`,
+      buttons: [
+        { label: 'Remove the rule', cls: 'btn-ghost', onClick: close => { close(); modal({ title: 'Remove the linked rule?', body: '<p>The port forward stays, but nothing lets its connections in any more: write your own rule on this page, or the firewall drops them (default deny).</p><p>Tick “Create a firewall rule to allow it” on the forward to get it back.</p>',
+          buttons: [{ label: 'Cancel' }, { label: 'Remove', cls: 'btn-danger', onClick: c2 => { c2(); saveDraft(n => { const x = n.port_forwards.find(y => y.id === r.forward); if (x) x.no_rule = true; }); } }] }); } },
+        { label: r.log ? 'Stop logging' : 'Log matches', onClick: close => { close(); saveDraft(n => { const x = n.rules.find(y => y.id === r.id); if (x) x.log = !x.log; }); } },
+        { label: 'Open the port forward', cls: 'btn-primary', onClick: close => { close(); if (typeof sdnFWApi().openForward === 'function') sdnFWApi().openForward(r.forward); } }] });
+  }
+
   function editRule(idx, from, preset) {
     const c = cfg();
+    if (idx != null && c.rules[idx] && c.rules[idx].forward) { linkedRuleInfo(idx); return; }
     if (!autoGroups) loadAutoGroups();
     const cloned = idx == null && from != null && c.rules[from];
-    const r = cloned ? Object.assign(clone(c.rules[from]), { id: newId(), description: cloneDesc(c.rules[from].description) })
+    const r = cloned ? Object.assign(clone(c.rules[from]), { id: newId(), forward: undefined, description: cloneDesc(c.rules[from].description) })
       : idx == null ? Object.assign({ id: newId(), enabled: true, interface: rulesTab !== 'all' ? rulesTab : '', action: 'allow', protocol: 'tcp',
       source: { type: 'any' }, destination: { type: 'any' }, dst_ports: '', log: false, description: '' }, preset || {}) : clone(c.rules[idx]);
     const bg = document.createElement('div');

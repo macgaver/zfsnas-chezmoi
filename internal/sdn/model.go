@@ -87,6 +87,10 @@ type PortForward struct {
 	Instance    string   `json:"instance,omitempty"`
 	NIC         string   `json:"nic,omitempty"`
 	TargetAuto  bool     `json:"target_auto,omitempty"` // Target looked up from the instance, not typed
+	// NoRule: no linked firewall rule — the admin writes the rule letting it
+	// in (without one, default-deny drops it). Absent = a linked allow rule
+	// per inbound interface (see SyncForwardRules).
+	NoRule bool `json:"no_rule,omitempty"`
 }
 
 // Paused: an instance forward nobody has published on an interface yet
@@ -139,7 +143,7 @@ type Interface struct {
 	IPv4     string `json:"ipv4,omitempty"`
 	Gateway  string `json:"gateway,omitempty"`
 	MTU      int    `json:"mtu,omitempty"`
-	AllowVMs bool   `json:"allow_vms"` // vlan: realized as bridge br-<device> with the vlan as port
+	AllowVMs bool   `json:"allow_vms"` // vlan or physical port: realized as bridge br-<device> with it as port
 	// BridgeDevice is the computed L3 device of an "Allow VMs" VLAN (set by
 	// Normalize, read-only for the UI so it never re-derives the name).
 	BridgeDevice string `json:"bridge_device,omitempty"`
@@ -207,6 +211,10 @@ type Rule struct {
 	// following failover.
 	Gateway     string `json:"gateway,omitempty"`
 	OnlyGateway bool   `json:"only_gateway,omitempty"`
+	// Forward: the port forward this allow rule lets in (a linked rule, kept
+	// in step with it by SyncForwardRules; only its place and Log are the
+	// admin's).
+	Forward string `json:"forward,omitempty"`
 }
 
 // NewID returns a random 8-character lowercase hex id.
@@ -249,7 +257,7 @@ func (c *Config) Normalize() {
 			in.Device = VLANDeviceName(in.Parent, in.VLANTag)
 		}
 		in.BridgeDevice = ""
-		if in.Kind == "vlan" && in.AllowVMs {
+		if in.VMBridged() {
 			in.BridgeDevice = BridgeDeviceName(in.Device)
 		}
 		if in.Kind == "pppoe" {
@@ -286,6 +294,7 @@ func (c *Config) Normalize() {
 		c.Settings.OutboundNAT = "automatic"
 	}
 	c.normalizeServices()
+	c.SyncForwardRules()
 	c.normalizeIDS()
 	c.normalizeDDNS()
 }
@@ -334,10 +343,22 @@ func BridgeDeviceName(device string) string {
 	return n
 }
 
+// VMBridged: VMs and containers can join this interface's network — a VLAN
+// or a network port with "Allow VMs" is carried by a bridge the Firewall
+// creates (br-<device>), the address moving onto that bridge.
+func (i Interface) VMBridged() bool {
+	return i.AllowVMs && (i.Kind == "vlan" || i.Kind == "physical")
+}
+
+// PortBridged: an adopted network port carried by its "Allow VMs" bridge.
+func (i Interface) PortBridged() bool {
+	return i.AllowVMs && i.Kind == "physical" && !i.Owned
+}
+
 // L3Device is the device that carries the interface's IPv4 address and that
 // traffic enters on: the bridge for an "Allow VMs" VLAN, the device otherwise.
 func (i Interface) L3Device() string {
-	if i.Kind == "vlan" && i.AllowVMs {
+	if i.VMBridged() {
 		return BridgeDeviceName(i.Device)
 	}
 	return i.Device

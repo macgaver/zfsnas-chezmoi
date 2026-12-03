@@ -27,6 +27,15 @@ var sdnSetAddressing = SetHostBridgeConfig
 // up right after, so only files and the ruleset may change.
 var sdnNoLinkOps bool
 
+// sdnBridgeOf: the bridge dev is a port of ("" if none).
+func sdnBridgeOf(dev string) string {
+	target, err := os.Readlink(filepath.Join(sdnSysClassNet, dev, "master"))
+	if err != nil {
+		return ""
+	}
+	return filepath.Base(target)
+}
+
 // sdnBestEffortLinks is set while a revert runs: an interface step that
 // fails (no DHCP lease in time, a VLAN that will not come up) becomes a
 // warning so the target's ruleset still loads — a revert must never stop
@@ -92,9 +101,10 @@ func SDNApply(prev, next *sdn.Config, env sdn.Env) (SDNApplyResult, error) {
 		if prev != nil {
 			p = prev.InterfaceByID(n.ID)
 		}
-		if p != nil && (p.IPv4Mode != n.IPv4Mode || p.IPv4 != n.IPv4 || p.Gateway != n.Gateway) {
+		// A port carrying VMs has no address: its bridge holds it.
+		if p != nil && portAddressing(*p) != portAddressing(n) {
 			readdress = append(readdress, n)
-		} else if n.IPv4Mode != "none" && sdnStanzaDiffers(n) {
+		} else if (n.IPv4Mode != "none" || n.PortBridged()) && sdnStanzaDiffers(portTarget(n)) {
 			// Newly adopted with an address it does not have yet, or its
 			// stanza drifted from the configuration: the Firewall owns it.
 			readdress = append(readdress, n)
@@ -107,11 +117,22 @@ func SDNApply(prev, next *sdn.Config, env sdn.Env) (SDNApplyResult, error) {
 	if err := sdnHostNetConflicts(prev, next); err != nil {
 		return res, err
 	}
+	if !sdnBestEffortLinks {
+		if err := sdnPortBridgeConflicts(prev, next); err != nil {
+			return res, err
+		}
+	}
 	if conflicts := sdnVLANConflicts(prev, next, string(mustRead(hostInterfacesPath))); len(conflicts) > 0 {
 		return res, fmt.Errorf("VLAN %s already exists outside the Firewall (created by VMs & Containers or by hand) — adopt its bridge instead of creating it again", strings.Join(conflicts, ", "))
 	}
+	// VM and container NICs in a bridge bounced below: ifdown deletes the
+	// bridge and ifup does not put them back, so they are re-attached.
+	guests := map[string][]string{}
 	for _, in := range down {
 		for _, dev := range ownedDevices(in, true) {
+			if br := sdn.BridgeDeviceName(in.Device); dev == br {
+				guests[br] = sdnBridgeGuests(br, in.Device)
+			}
 			sdnRun.Run(nil, "ifdown", "--force", dev) //nolint:errcheck — may already be down
 		}
 	}
@@ -157,7 +178,20 @@ func SDNApply(prev, next *sdn.Config, env sdn.Env) (SDNApplyResult, error) {
 		}
 	}
 	for _, in := range readdress {
-		mode := in.IPv4Mode
+		own := ""
+		if in.PortBridged() {
+			own = sdn.BridgeDeviceName(in.Device)
+		}
+		// #200: VMs & Containers (before it learned not to) or the admin put
+		// this port into a bridge: its address lives on the bridge now.
+		if br := sdnBridgeOf(in.Device); br != "" && br != own && in.IPv4Mode != "none" {
+			if err := linkErr(&res, fmt.Errorf("%s: %s is now a port of bridge %s, which holds its address — on Firewall → Interfaces, use “Move to %s” on the %s card", in.Name, in.Device, br, br, in.Name)); err != nil {
+				return res, err
+			}
+			continue
+		}
+		t := portTarget(in)
+		mode := t.IPv4Mode
 		if mode == "none" {
 			mode = "manual"
 		}
@@ -178,7 +212,15 @@ func SDNApply(prev, next *sdn.Config, env sdn.Env) (SDNApplyResult, error) {
 				}
 			}
 		}
-		if err := sdnSetAddressing(HostBridgeConfig{Name: in.Device, Mode: mode, Address: in.IPv4, Gateway: in.Gateway, DNS: dns}); err != nil {
+		// Down with the stanza it runs now: ifdown reads the file, and once
+		// it no longer says dhcp the port's DHCP client is left running.
+		if !sdnNoLinkOps {
+			sdnRun.Run(nil, "ifdown", "--force", in.Device) //nolint:errcheck
+		}
+		if err := sdnSetAddressing(HostBridgeConfig{Name: in.Device, Mode: mode, Address: t.IPv4, Gateway: t.Gateway, DNS: dns}); err != nil {
+			if !sdnNoLinkOps {
+				sdnRun.Run(nil, "ifup", in.Device) //nolint:errcheck — back as it was
+			}
 			if err := linkErr(&res, fmt.Errorf("%s: %w", in.Name, err)); err != nil {
 				return res, err
 			}
@@ -187,7 +229,6 @@ func SDNApply(prev, next *sdn.Config, env sdn.Env) (SDNApplyResult, error) {
 		if sdnNoLinkOps {
 			continue
 		}
-		sdnRun.Run(nil, "ifdown", "--force", in.Device) //nolint:errcheck
 		if _, err := sdnRun.Run(nil, "ifup", in.Device); err != nil {
 			if err := linkErr(&res, err); err != nil {
 				return res, err
@@ -202,10 +243,16 @@ func SDNApply(prev, next *sdn.Config, env sdn.Env) (SDNApplyResult, error) {
 					return res, err
 				}
 			}
+			for _, g := range guests[dev] {
+				if _, err := sdnRun.Run(nil, "ip", "link", "set", g, "master", dev); err != nil {
+					res.Warnings = append(res.Warnings, fmt.Sprintf("%s: could not reconnect %s: %v", in.Name, g, err))
+				}
+			}
 			res.ChangedDevices = append(res.ChangedDevices, dev)
 		}
 	}
 
+	sdnApplyMTU(prev, next, &res, !sdnNoLinkOps)
 	if !sdnNoLinkOps {
 		if err := sdnApplyIncus(prev, next, &res); err != nil {
 			return res, err
@@ -251,7 +298,7 @@ func ownedByID(c *sdn.Config) map[string]sdn.Interface {
 		return m
 	}
 	for _, in := range c.Interfaces {
-		if in.Owned && !in.Disabled {
+		if (in.Owned || in.PortBridged()) && !in.Disabled {
 			m[in.ID] = in
 		}
 	}
@@ -263,8 +310,13 @@ func sortIfaces(xs []sdn.Interface) {
 }
 
 // ownedDevices lists the kernel devices of an owned interface in bring-up
-// order (VLAN then its bridge), or bring-down order when down is true.
+// order (VLAN then its bridge), or bring-down order when down is true. A
+// network port's "Allow VMs" bridge is the only device of its block: the
+// port itself is the admin's.
 func ownedDevices(in sdn.Interface, down bool) []string {
+	if in.PortBridged() {
+		return []string{sdn.BridgeDeviceName(in.Device)}
+	}
 	devs := []string{in.Device}
 	if in.AllowVMs {
 		devs = append(devs, sdn.BridgeDeviceName(in.Device))
@@ -362,6 +414,70 @@ func SDNRefreshCountryCache(configDir string, c *sdn.Config, env sdn.Env) {
 		}
 	}
 	_ = SDNSaveCountryCache(configDir, m)
+}
+
+// portTarget is the interface as its port's own stanza must be: a port
+// carrying VMs has no address (its bridge holds it).
+func portTarget(in sdn.Interface) sdn.Interface {
+	if in.PortBridged() {
+		in.IPv4Mode, in.IPv4, in.Gateway = "none", "", ""
+	}
+	return in
+}
+
+// portAddressing compares the stanza a port needs before and after.
+func portAddressing(in sdn.Interface) [3]string {
+	t := portTarget(in)
+	return [3]string{t.IPv4Mode, t.IPv4, t.Gateway}
+}
+
+// sdnBridgeGuests lists the ports of a live bridge other than its uplink:
+// the NICs of the VMs and containers on it.
+func sdnBridgeGuests(br, uplink string) []string {
+	ents, err := os.ReadDir(filepath.Join(sdnSysClassNet, br, "brif"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range ents {
+		if e.Name() != uplink {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
+// sdnPortBridgeConflicts refuses, before anything changes, a port bridge
+// that cannot be built (the port is in another bridge) or one removed while
+// VMs or containers still use it (their NICs would be left on nothing).
+func sdnPortBridgeConflicts(prev, next *sdn.Config) error {
+	for _, n := range next.Interfaces {
+		if !n.PortBridged() || n.Disabled {
+			continue
+		}
+		br := sdn.BridgeDeviceName(n.Device)
+		if m := sdnBridgeOf(n.Device); m != "" && m != br {
+			return fmt.Errorf("%s: %s is a port of bridge %s — it cannot also carry VMs on its own bridge", n.Name, n.Device, m)
+		}
+	}
+	if prev == nil {
+		return nil
+	}
+	for _, p := range prev.Interfaces {
+		if !p.PortBridged() || p.Disabled {
+			continue
+		}
+		n := next.InterfaceByID(p.ID)
+		if n != nil && n.PortBridged() && !n.Disabled && n.Device == p.Device {
+			continue
+		}
+		br := sdn.BridgeDeviceName(p.Device)
+		if g := sdnBridgeGuests(br, p.Device); len(g) > 0 {
+			return fmt.Errorf("%s: %d VM or container network card%s still use%s it (%s) — move %s to another network first", p.Name, len(g),
+				map[bool]string{true: "s", false: ""}[len(g) > 1], map[bool]string{true: "", false: "s"}[len(g) > 1], br, map[bool]string{true: "them", false: "it"}[len(g) > 1])
+		}
+	}
+	return nil
 }
 
 // sdnStanzaDiffers: the port's own stanza (if any) does not give it the

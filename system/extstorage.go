@@ -462,11 +462,7 @@ func ExtInstallPackage(typ string) (string, error) {
 	if pkg == "" {
 		return "", fmt.Errorf("unknown type %q", typ)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "sudo", "env", "DEBIAN_FRONTEND=noninteractive",
-		"apt-get", "install", "-y", pkg)
-	out, err := cmd.CombinedOutput()
+	out, err := AptInstall(nil, pkg)
 	if err != nil {
 		return string(out), fmt.Errorf("apt-get install %s: %v", pkg, err)
 	}

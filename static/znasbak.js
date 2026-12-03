@@ -40,7 +40,12 @@
     if (el) el.remove();
   }
 
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  // Only while its dialog is open (busy: it stays, and so does any dialog below).
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.defaultPrevented || !document.getElementById('zb-modal')) return;
+    e.preventDefault();
+    close();
+  });
 
   function alertBox(kind, html) {
     // style.css has no .alert-warning: draw it inline in the same shape.

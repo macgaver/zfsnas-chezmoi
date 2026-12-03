@@ -19,6 +19,15 @@ const (
 // dns-* lines (Ubuntu 26.04 resolvectl stall during ifup).
 func RenderOwned(i Interface) string {
 	var b strings.Builder
+	if i.PortBridged() {
+		// The port keeps its own stanza (no address, see SDNApply); the
+		// block is its bridge, named as the block's device.
+		br := BridgeDeviceName(i.Device)
+		fmt.Fprintf(&b, "%s id=%s device=%s\n", BlockStart, i.ID, br)
+		b.WriteString(PortBridgeStanza(i))
+		b.WriteString(BlockEnd)
+		return b.String()
+	}
 	fmt.Fprintf(&b, "%s id=%s device=%s\n", BlockStart, i.ID, i.Device)
 	if i.Kind == "pppoe" {
 		// pppd (started by ifupdown's "provider") creates the device; the
@@ -61,6 +70,28 @@ func RenderOwned(i Interface) string {
 	return b.String()
 }
 
+// PortBridgeStanza is the stanza of a network port's "Allow VMs" bridge:
+// the port inside, the interface's address on the bridge. The port's MTU is
+// set before it joins (a bridge takes the smallest MTU of its ports).
+func PortBridgeStanza(i Interface) string {
+	var b strings.Builder
+	br := BridgeDeviceName(i.Device)
+	fmt.Fprintf(&b, "auto %s\niface %s inet %s\n", br, br, ipv4Method(i))
+	if i.MTU > 0 {
+		fmt.Fprintf(&b, "    pre-up ip link set %s mtu %d\n", i.Device, i.MTU)
+	}
+	fmt.Fprintf(&b, "    pre-up ip link set %s up\n", i.Device)
+	fmt.Fprintf(&b, "    bridge_ports %s\n    bridge_stp off\n    bridge_fd 0\n", i.Device)
+	// The port's MAC, set by bridge-utils as it creates the bridge (before
+	// DHCP): otherwise the bridge gets its own and the network sees a new
+	// machine — another DHCP address, reservations lost. Not "hwaddress"
+	// (kernel 7 regression); a failure here leaves the bridge's own MAC.
+	fmt.Fprintf(&b, "    bridge_hw %s\n", i.Device)
+	writeAddressing(&b, i)
+	fmt.Fprintf(&b, "    post-up sysctl -w net.ipv6.conf.%s.disable_ipv6=1\n", br)
+	return b.String()
+}
+
 func ipv4Method(i Interface) string {
 	switch i.IPv4Mode {
 	case "static":
@@ -94,13 +125,17 @@ func SpliceOwned(file string, owned []Interface) string {
 	byParent := map[string][]string{}
 	var parents []string
 	for _, in := range owned {
-		if !in.Owned || in.Disabled {
+		if !(in.Owned || in.PortBridged()) || in.Disabled {
 			continue
 		}
-		if _, ok := byParent[in.Parent]; !ok {
-			parents = append(parents, in.Parent)
+		parent := in.Parent
+		if in.PortBridged() {
+			parent = in.Device // the bridge comes up after its port
 		}
-		byParent[in.Parent] = append(byParent[in.Parent], RenderOwned(in))
+		if _, ok := byParent[parent]; !ok {
+			parents = append(parents, parent)
+		}
+		byParent[parent] = append(byParent[parent], RenderOwned(in))
 	}
 	for _, p := range parents {
 		var ins []string
@@ -196,4 +231,20 @@ func OwnedIfaces(file string) []string {
 		}
 	}
 	return out
+}
+
+// InsertAfterStanza puts block (no trailing newline) after dev's stanza,
+// or at the end when dev has none, separated by a blank line.
+func InsertAfterStanza(file, dev, block string) string {
+	lines := strings.Split(file, "\n")
+	ins := append([]string{""}, strings.Split(block, "\n")...)
+	at := parentStanzaEnd(lines, dev)
+	if at < 0 {
+		at = len(lines)
+		if at > 0 && lines[at-1] == "" {
+			at--
+		}
+	}
+	lines = append(lines[:at], append(ins, lines[at:]...)...)
+	return strings.Join(lines, "\n")
 }

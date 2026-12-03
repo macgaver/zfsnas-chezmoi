@@ -436,7 +436,7 @@
     if (a && touch) { e.preventDefault(); e.stopPropagation(); if (a.dataset.ip !== openIP) open(a); return; }
     if ((touch || pinned) && anchor && card && !card.contains(e.target) && !e.target.closest('.modal-backdrop')) close();
   }, true);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && anchor) close(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && anchor) { e.preventDefault(); close(); } });
   window.addEventListener('hashchange', close);
   // another page of the app (the side menu, a link): the card goes with it
   if (typeof window.showPage === 'function' && !window.showPage._fwHc) {

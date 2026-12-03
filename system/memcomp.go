@@ -364,6 +364,7 @@ func recentZramJournal() string {
 // InstallMemCompPrereqs runs `apt-get install -y zram-tools` and streams stdout
 // to the supplied callback (one call per line). Returns nil on success.
 func InstallMemCompPrereqs(stream func(string)) error {
+	AptRefreshIfStale()
 	cmd := exec.Command("sudo", "apt-get", "install", "-y", "-q", memCompPackage)
 	cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
 	stdout, err := cmd.StdoutPipe()

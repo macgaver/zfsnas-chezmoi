@@ -19,6 +19,8 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,6 +68,11 @@ type WebProxyState struct {
 	// Stopped from the Web Proxy page: the watchdog and configuration
 	// changes leave it stopped until the user starts it again.
 	UserStopped bool `json:"user_stopped,omitempty"`
+
+	// RenderedBy: the portal build that rendered the live generation. A
+	// different build (an upgrade) renders it again once, so a change in
+	// the generated nginx configuration reaches the proxy without a save.
+	RenderedBy string `json:"rendered_by,omitempty"`
 
 	// Last package update of the container (nightly or "Update now").
 	UpdatedAt     time.Time `json:"updated_at,omitempty"`
@@ -516,7 +523,34 @@ func WebProxyApply(configDir string, r *webproxy.Rendered) error {
 		st.PrevGen = st.Gen
 	}
 	st.Gen, st.AppliedAt, st.LastError, st.LastErrorAt, st.Warnings = r.Gen, time.Now(), "", time.Time{}, r.Warnings
+	st.RenderedBy = WebProxyBuildID()
 	return saveWebProxyState(configDir, st)
+}
+
+var (
+	wpBuildOnce sync.Once
+	wpBuildID   string
+)
+
+// WebProxyBuildID identifies this portal binary (SHA-256 of the executable,
+// shortened): the version number alone does not change on every build.
+func WebProxyBuildID() string {
+	wpBuildOnce.Do(func() {
+		exe, err := os.Executable()
+		if err != nil {
+			return
+		}
+		f, err := os.Open(exe)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		h := sha256.New()
+		if _, err := io.Copy(h, f); err == nil {
+			wpBuildID = hex.EncodeToString(h.Sum(nil))[:16]
+		}
+	})
+	return wpBuildID
 }
 
 func webProxyApplyLocked(r *webproxy.Rendered, liveGen string) error {

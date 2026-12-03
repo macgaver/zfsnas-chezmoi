@@ -287,7 +287,7 @@
     }
     if (pop && !pop.contains(e.target)) closeInfo();
   }, true);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && pop) closeInfo(); }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && pop) { e.preventDefault(); closeInfo(); } }, true);
 
   function modal({ title, body, buttons, width }) {
     const bg = document.createElement('div');
@@ -1245,7 +1245,7 @@
     c.groups.forEach(g => {
       const used = c.hosts.filter(h => h.group === g.id).length;
       html += `<tr data-g="${E(g.id)}"><td>${groupPill(g.id)}${g.built_in ? ' <span class="wp-sub">built in</span>' : ''}</td>
-        <td style="white-space:normal"><div class="wp-chain">${(g.entries || []).map(e => `<span class="wp-act ${E(e.action)}" title="${E(ACTIONS[e.action] || e.action)}">${icon(ACT_ICON[e.action] || 'check', 11)}${E(entryText(e))}</span>`).join('<span class="wp-then">›</span>')}<span class="wp-then">›</span><span class="wp-act rest" title="A visitor no entry matches is refused">${icon('x', 11)}anyone else</span></div></td>
+        <td style="white-space:normal"><div class="wp-chain">${(g.entries || []).filter(e => !isV6(e)).map(e => `<span class="wp-act ${E(e.action)}" title="${E(ACTIONS[e.action] || e.action)}">${icon(ACT_ICON[e.action] || 'check', 11)}${E(entryText(e))}</span>`).join('<span class="wp-then">›</span>')}<span class="wp-then">›</span><span class="wp-act rest" title="A visitor no entry matches is refused">${icon('x', 11)}anyone else</span></div></td>
         <td>${used} address${used === 1 ? '' : 'es'}</td>
         <td style="text-align:right">${admin && !g.built_in ? `<button class="fw-icon-btn" data-act="edit">${icon('pencil', 13)}</button><button class="fw-icon-btn" data-act="del">${icon('trash', 13)}</button>` : ''}</td></tr>`;
     });
@@ -1357,9 +1357,12 @@
 
   const ACTIONS = { allow: 'Allow', auth: 'Basic Auth', form: 'Login Screen', deny: 'Deny' };
   const ACT_ICON = { allow: 'check', auth: 'key', form: 'log-in', deny: 'x' };
+  // IPv4-only product: IPv6 ranges ("Internet" also stores ::/0) are kept
+  // in the configuration but never shown.
+  const isV6 = m => m.kind === 'subnet' && String(m.value || '').includes(':');
   function entryText(m) {
     return m.kind === 'lan' ? 'home networks' : m.kind === 'country' ? countryName(m.value) : m.kind === 'fwgroup' ? 'Firewall group ' + String(m.value).replace(/^auto:/, '')
-      : (m.value === '0.0.0.0/0' || m.value === '::/0') ? 'Internet' + (m.value === '::/0' ? ' (IPv6)' : '') : (m.label ? m.label + ' (' + m.value + ')' : m.value);
+      : m.value === '0.0.0.0/0' ? 'Internet' : (m.label ? m.label + ' (' + m.value + ')' : m.value);
   }
 
   async function groupDialog(g, done) {
@@ -1368,7 +1371,8 @@
     const fwGroups = fr.ok ? (fr.data || []) : [];
     const editing = !!g;
     g = g ? JSON.parse(JSON.stringify(g)) : { name: '', entries: [] };
-    const entries = (g.entries || []).map(e => ({ action: e.action || 'allow', kind: e.kind, value: e.value || '', label: e.label || '' }));
+    const all = (g.entries || []).map(e => ({ action: e.action || 'allow', kind: e.kind, value: e.value || '', label: e.label || '' }));
+    const entries = all.filter(e => !isV6(e)), hidden6 = all.filter(isV6); // kept, not shown
     const body = document.createElement('div');
     body.innerHTML = `<div class="fw-field" data-path="name">${lab('Name', 'Group name', 'For example <b>Family</b> or <b>Canada signs in</b>.')}<input type="text" id="wp-gname" value="${E(g.name)}" maxlength="64"></div>
       <div class="fw-field" data-path="entries">${lab('Entries, read top to bottom', 'Entries', 'The <b>first entry that matches</b> a visitor decides: <b>Allow</b> lets them in; <b>Basic Auth</b> asks for a proxy user in the browser’s own sign-in prompt; <b>Login Screen</b> shows a sign-in page instead, which keeps the visitor signed in for a week and can ask for a two-step code (2FA, set per user); <b>Deny</b> refuses them. A visitor no entry matches is refused. One group uses either Basic Auth or Login Screen, not both. Proxy users are managed on this page.<br><br>Drag the ≡ handle to change the order: put the most specific entries (one IP) first and the broad ones (a country, the Internet) last. Example: <b>1.</b> your phone’s IP → Allow, <b>2.</b> Canada → Login Screen, <b>3.</b> anyone else is refused.<br><br>“My home networks” follows this NAS’s own networks automatically.')}
@@ -1447,13 +1451,13 @@
     draw();
     body.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
       const k = b.dataset.add;
-      if (k === 'internet') { entries.push({ action: 'allow', kind: 'subnet', value: '0.0.0.0/0', label: 'Internet' }, { action: 'allow', kind: 'subnet', value: '::/0', label: 'Internet (IPv6)' }); }
+      if (k === 'internet') { entries.push({ action: 'allow', kind: 'subnet', value: '0.0.0.0/0', label: 'Internet' }); }
       else entries.push({ action: 'allow', kind: k, value: '', label: '' });
       draw();
     });
     const collect = () => ({
       id: g.id || '', name: body.querySelector('#wp-gname').value.trim(),
-      entries: entries.map(m => ({ action: m.action, kind: m.kind, value: m.value || '', label: m.label || '' })),
+      entries: entries.concat(hidden6).map(m => ({ action: m.action, kind: m.kind, value: m.value || '', label: m.label || '' })),
     });
     body.querySelector('#wp-gtestb').onclick = async () => {
       const r = await api('POST', '/api/webproxy/groups/test', { group: collect(), ip: body.querySelector('#wp-gtest').value.trim() });

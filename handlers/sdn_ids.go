@@ -68,7 +68,10 @@ var sdnIsLocalAddr = system.SDNIsLocalAddr
 // sdnIDSClassify orients an alert (src = who started the connection) and,
 // for one started from the Internet, tells whether it targeted a port the
 // firewall lets in — the rest are probes the firewall dropped anyway.
-func sdnIDSClassify(c *sdn.Config, env sdn.Env, ifaceID, src, dst, proto string, ports []int) (dir string, open bool) {
+// An alert from the Internet seen on an inside interface (a LAN, or a
+// watched VMs & Containers network such as host-nat) was seen after the
+// firewall let it through: its port is open by definition.
+func sdnIDSClassify(c *sdn.Config, env sdn.Env, ifaceID, inDev, src, dst, proto string, ports []int) (dir string, open bool) {
 	outside := func(s string) bool {
 		a, err := netip.ParseAddr(s)
 		return err == nil && geoip.IsPublic(a) && !sdnIsLocalAddr(a)
@@ -81,7 +84,7 @@ func sdnIDSClassify(c *sdn.Config, env sdn.Env, ifaceID, src, dst, proto string,
 	default:
 		return "internal", true
 	}
-	if c == nil {
+	if c == nil || sdnIDSInside(c, ifaceID, inDev) {
 		return dir, true
 	}
 	p := strings.ToLower(proto)
@@ -94,6 +97,20 @@ func sdnIDSClassify(c *sdn.Config, env sdn.Env, ifaceID, src, dst, proto string,
 		}
 	}
 	return dir, false
+}
+
+// sdnIDSInside: the alert's interface is not an Internet link — a Firewall
+// interface that is not a WAN, or a watched VMs & Containers network.
+func sdnIDSInside(c *sdn.Config, ifaceID, inDev string) bool {
+	if in := c.InterfaceByID(ifaceID); in != nil {
+		return in.Role != "wan"
+	}
+	for _, n := range c.IDS.Networks {
+		if n.Name == inDev {
+			return true
+		}
+	}
+	return false
 }
 
 // HandleSDNIDSAlerts — GET /api/sdn/ids/alerts?hours=24
@@ -125,7 +142,7 @@ func HandleSDNIDSAlerts(appCfg *config.AppConfig) http.HandlerFunc {
 			if len(ports) == 0 {
 				ports = []int{g.DstPort}
 			}
-			v.Dir, v.Open = sdnIDSClassify(c, env, v.Interface, g.Src, g.Dst, g.Proto, ports)
+			v.Dir, v.Open = sdnIDSClassify(c, env, v.Interface, g.InIface, g.Src, g.Dst, g.Proto, ports)
 			v.Incoming = v.Dir == "in"
 			out = append(out, v)
 		}
@@ -279,7 +296,7 @@ func StartSDNIDSAlerts(appCfg *config.AppConfig) {
 					ifaceID = in.ID
 				}
 			}
-			if _, open := sdnIDSClassify(c, sdnEnvFor(appCfg), ifaceID, e.Src, e.Dst, e.Proto, []int{e.DstPort}); !open {
+			if _, open := sdnIDSClassify(c, sdnEnvFor(appCfg), ifaceID, e.InIface, e.Src, e.Dst, e.Proto, []int{e.DstPort}); !open {
 				return
 			}
 		}

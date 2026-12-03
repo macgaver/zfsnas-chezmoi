@@ -3,7 +3,6 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
-	"os/exec"
 	"strconv"
 	"zfsnas/internal/audit"
 	"zfsnas/internal/capacityrrd"
@@ -248,7 +247,7 @@ func HandleDetectUPS(appCfg *config.AppConfig) http.HandlerFunc {
 func HandleInstallUPS(appCfg *config.AppConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sess := MustSession(r)
-		out, err := exec.Command("sudo", "apt-get", "install", "-y", "-q", "nut", "nut-client").CombinedOutput()
+		out, err := system.AptInstall(nil, "nut", "nut-client")
 		if err != nil {
 			jsonErr(w, http.StatusInternalServerError, string(out))
 			return

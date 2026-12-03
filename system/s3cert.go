@@ -24,7 +24,7 @@ func generateS3Cert(certFile, keyFile string) error {
 	}
 
 	// Collect all local unicast IPs to embed as SANs.
-	ips := []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}
+	ips := []net.IP{net.ParseIP("127.0.0.1")} // IPv4-only
 	if ifaces, err := net.Interfaces(); err == nil {
 		for _, iface := range ifaces {
 			addrs, _ := iface.Addrs()
@@ -36,7 +36,7 @@ func generateS3Cert(certFile, keyFile string) error {
 				case *net.IPAddr:
 					ip = v.IP
 				}
-				if ip != nil && !ip.IsLoopback() && (ip.To4() != nil || ip.To16() != nil) {
+				if ip != nil && !ip.IsLoopback() && ip.To4() != nil {
 					ips = append(ips, ip)
 				}
 			}

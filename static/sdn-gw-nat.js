@@ -652,6 +652,8 @@
       <div class="fw-field"><label>Inside address</label><input type="text" id="fwp-tgt" value="${F.E(f.target)}" placeholder="10.128.8.20"><div id="fwp-tgt-pick" style="margin-top:6px"></div><div class="fw-err" id="fwp-tgt-err"></div></div>
       <div class="fw-field"><label>Allowed from</label><div id="fwp-src"></div><div class="fw-err" id="fwp-src-err"></div></div>
       <div class="fw-field"><label>Description</label><input type="text" id="fwp-desc" value="${F.E(f.description)}" placeholder="e.g. Web server"></div>
+      ${cb('fwp-rule', 'Create a firewall rule to allow it', !f.no_rule)}
+      <div class="fw-note" id="fwp-rule-note" style="margin:-4px 0 8px 26px"></div>
       ${cb('fwp-refl', 'Reflection — inside devices can use the public address too', f.reflection)}
       ${cb('fwp-en', 'Enabled', f.enabled)}`,
       `${idx != null ? `<button class="btn btn-ghost" id="fwp-del" style="margin-right:auto;color:var(--fw-blk)">Delete</button>` : ''}<button class="btn btn-ghost" id="fwp-cancel">Cancel</button><button class="btn btn-primary" id="fwp-save">${idx == null ? 'Add' : 'Save'}</button>`);
@@ -660,6 +662,10 @@
       f.pub_ports = q('#fwp-pub').value.replace(/\s+/g, ''); f.target = q('#fwp-tgt').value.trim();
       f.target_ports = q('#fwp-tp').value.replace(/\s+/g, '') || f.pub_ports;
       f.description = q('#fwp-desc').value; f.reflection = q('#fwp-refl').checked; f.enabled = q('#fwp-en').checked;
+      f.no_rule = !q('#fwp-rule').checked;
+      q('#fwp-rule-note').textContent = f.no_rule
+        ? 'Write a rule on Rules letting these connections in (to the inside address and port): without one, the firewall drops them.'
+        : 'An allow rule linked to this forward is added on Rules, on each interface above. It follows this forward; move it on Rules — a block rule above it wins.';
       d.dr.querySelector('[data-sent]').innerHTML = sentence();
     };
     ifaceChips(q('#fwp-if'), f.interfaces || [], v => { f.interfaces = v; upd(); });
@@ -749,6 +755,13 @@
     F = window.sdnFW;
     // Shared with sdn-services.js.
     Object.assign(F, { drawer, showErrors, ifaceChips, endpointEditor, cb });
+    // The Rules page opens the forward behind a linked rule.
+    F.openForward = id => {
+      const i = F.cfg().port_forwards.findIndex(f => f.id === id);
+      if (i < 0) return;
+      window.showPage('fw-nat');
+      setTimeout(() => { const f = F.cfg().port_forwards[i]; if (f.instance) instanceForwardInfo(f); else editForward(i); }, 300);
+    };
     window.sdnRegisterPage('fw-gateways', {
       load: async () => { await Promise.all([loadGw(), loadRoutes(), loadHistory()]); },
       // Gateway state moves by the second; routes only move on an Apply or a

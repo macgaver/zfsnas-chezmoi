@@ -125,7 +125,8 @@ func localPublicIPs() []net.IP {
 	return out
 }
 
-// ipsOf returns the non-link-local IPs assigned to an interface.
+// ipsOf returns the non-link-local IPv4 addresses of an interface (ZNAS is
+// IPv4-only).
 func ipsOf(iface net.Interface) []net.IP {
 	addrs, _ := iface.Addrs()
 	var out []net.IP
@@ -134,7 +135,7 @@ func ipsOf(iface net.Interface) []net.IP {
 		if err != nil {
 			continue
 		}
-		if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		if ip.To4() == nil || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
 			continue
 		}
 		out = append(out, ip)

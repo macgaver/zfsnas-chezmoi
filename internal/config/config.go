@@ -695,6 +695,9 @@ type UserPreferences struct {
 	ThemePerServer     bool              `json:"theme_per_server,omitempty"`
 	HeaderPerServer    bool              `json:"header_per_server,omitempty"`
 	HeaderModeByServer map[string]string `json:"header_mode_by_server,omitempty"`
+	// Dialogs close when clicking outside them. Off by default: a stray
+	// click must not lose what was typed in a dialog.
+	CloseOnOutsideClick bool `json:"close_on_outside_click,omitempty"`
 }
 
 // User represents a portal or SMB-only user.

@@ -672,6 +672,7 @@ func rewriteIfaceStanzaStatic(content, iface, addrCIDR, gateway string, dns []st
 	if len(dns) > 0 {
 		block.WriteString("    dns-nameservers " + strings.Join(dns, " ") + "\n")
 	}
+	block.WriteString(ipv6OffLine(iface))
 
 	ifaceRe := regexp.MustCompile(`^\s*iface\s+` + regexp.QuoteMeta(iface) + `\s+inet\s+\w+`)
 	autoRe := regexp.MustCompile(`^\s*auto\s+` + regexp.QuoteMeta(iface) + `\s*$`)
@@ -1756,6 +1757,14 @@ func lxdStep3Bridges(ctx context.Context, job *LXDEnableJob) error {
 		job.setStep(3, "error", "detect NICs: "+err.Error())
 		return fmt.Errorf("detect bridge candidates: %w", err)
 	}
+	// #200: a port the Firewall manages keeps its address and its rules —
+	// moving it into a bridge would take it away from the Firewall (every
+	// later Apply fails, and in Router mode its rules stop matching).
+	var skipped []string
+	candidates, skipped = withoutFirewallPorts(candidates, lxdFirewallOwned())
+	for _, nic := range skipped {
+		job.log(fmt.Sprintf("Not bridging %s: the Firewall manages it. To put VMs on its network, edit it in Firewall → Interfaces and tick \"Allow VMs/containers on this network\".", nic))
+	}
 	if len(candidates) == 0 {
 		job.log("No unconfigured physical NICs with IPv4 addresses found; skipping bridge setup.")
 		job.setStep(3, "done", "")
@@ -1940,6 +1949,23 @@ func ifupdownNICIsDHCP(nic string) bool {
 	return false
 }
 
+// lxdFirewallOwned: the devices the Firewall manages (tests replace it).
+var lxdFirewallOwned = firewallOwnedNames
+
+// withoutFirewallPorts drops the candidates whose NIC the Firewall manages
+// and renumbers the bridges of the others (vmbr0, vmbr1, … in order).
+func withoutFirewallPorts(cands []bridgeCandidate, owned map[string]bool) (kept []bridgeCandidate, skipped []string) {
+	for _, c := range cands {
+		if owned[c.NIC] {
+			skipped = append(skipped, c.NIC)
+			continue
+		}
+		c.Bridge = fmt.Sprintf("vmbr%d", len(kept))
+		kept = append(kept, c)
+	}
+	return kept, skipped
+}
+
 func detectBridgeCandidates() ([]bridgeCandidate, error) {
 	// Get all interfaces
 	addrOut, err := exec.Command("ip", "-j", "addr").Output()
@@ -2116,6 +2142,7 @@ func rewriteInterfacesForBridges(content string, candidates []bridgeCandidate) s
 		if meta != nil && meta.mtu != "" {
 			nicBlock += fmt.Sprintf("    mtu %s\n", meta.mtu)
 		}
+		nicBlock += ipv6OffLine(c.NIC)
 		// Preserve the source NIC's addressing mode on the bridge: if the
 		// host was on DHCP, write `inet dhcp` so the bridge keeps renewing
 		// its lease; if it was static, write `inet static` with the captured
@@ -2143,6 +2170,7 @@ func rewriteInterfacesForBridges(content string, candidates []bridgeCandidate) s
 			bridgeBlock += fmt.Sprintf("    mtu %s\n", meta.mtu)
 		}
 		bridgeBlock += bridgeKernelStanzaTail(c, kernelGTE7())
+		bridgeBlock += ipv6OffLine(c.Bridge)
 		result += nicBlock + bridgeBlock
 	}
 	return result

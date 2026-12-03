@@ -836,6 +836,15 @@ func sdnReuseLastInterfaces(last *sdn.Config, body []sdn.Interface, mgmt string,
 			byDev[in.Device] = in
 		}
 	}
+	// A port's "Allow VMs" bridge, kept as a host bridge when the Firewall
+	// was turned off, comes back as that interface (rules, services).
+	for _, in := range last.Interfaces {
+		if in.PortBridged() {
+			if _, ok := byDev[sdn.BridgeDeviceName(in.Device)]; !ok {
+				byDev[sdn.BridgeDeviceName(in.Device)] = in
+			}
+		}
+	}
 	out := make([]sdn.Interface, 0, len(body))
 	devs := map[string]bool{}
 	taken := map[string]bool{}
@@ -904,7 +913,7 @@ func sdnDropInvalidServices(c *sdn.Config) {
 				break
 			}
 			if strings.HasPrefix(e.Path, "ids.") && c.IDS.Enabled {
-				c.IDS.Enabled, c.IDS.Interfaces = false, []string{}
+				c.IDS.Enabled, c.IDS.Interfaces, c.IDS.Networks = false, []string{}, []sdn.IDSNetwork{}
 				changed = true
 				break
 			}

@@ -20,7 +20,7 @@ package system
 //   - No bonds, bridges, vlans, wifis in the netplan YAML — refuse with
 //     a clear error so the user knows their setup needs manual
 //     conversion.
-//   - IPv4 only. IPv6 keeps SLAAC / kernel autoconf.
+//   - IPv4 only: each migrated interface gets IPv6 turned off (ipv6OffLine).
 //
 // On any failure mid-flight we roll back: re-enable netplan YAMLs,
 // restart systemd-networkd, restore the original /etc/network/interfaces
@@ -673,6 +673,7 @@ func renderInterfacesFile(devices []liveDeviceSnapshot) string {
 		if d.MTU > 0 && d.MTU != 1500 {
 			b.WriteString(fmt.Sprintf("    mtu %d\n", d.MTU))
 		}
+		b.WriteString(ipv6OffLine(d.Name))
 		b.WriteString("\n")
 	}
 	return b.String()

@@ -16,6 +16,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -112,6 +113,7 @@ func sdnIDSPaths(c *sdn.Config) sdn.IDSPaths {
 // sdnIDSFiles writes (or, IDS off, removes) the Suricata config and the
 // suppress list. Returns what changed.
 func sdnIDSFiles(c *sdn.Config) (confChanged, thrChanged bool, err error) {
+	c = sdnIDSLiveNetworks(c)
 	if !c.IDSRuns() {
 		for _, p := range []string{sdnIDSConf, sdnIDSThreshold} {
 			if _, err := os.Stat(p); err == nil {
@@ -139,9 +141,46 @@ func sdnIDSFiles(c *sdn.Config) (confChanged, thrChanged bool, err error) {
 	return
 }
 
+// sdnIDSLiveNetworks: the watched Incus networks with their current subnet
+// (Incus may have been given a new address since they were chosen); one
+// Incus no longer has is left out. Incus not answering (boot): as saved.
+func sdnIDSLiveNetworks(c *sdn.Config) *sdn.Config {
+	if len(c.IDS.Networks) == 0 || !IncusUsable() {
+		return c
+	}
+	nets, err := sdnIncusNetList()
+	if err != nil {
+		return c
+	}
+	live := map[string]string{}
+	for _, n := range nets {
+		if n.Managed && n.Type == "bridge" {
+			addr := n.Config["ipv4.address"]
+			if pfx, err := netip.ParsePrefix(addr); err == nil {
+				addr = pfx.Masked().String()
+			} else {
+				addr = ""
+			}
+			live[n.Name] = addr
+		}
+	}
+	cc := *c
+	cc.IDS.Networks = nil
+	for _, n := range c.IDS.Networks {
+		if sub, ok := live[n.Name]; ok {
+			if sub != "" {
+				n.Subnet = sub
+			}
+			cc.IDS.Networks = append(cc.IDS.Networks, n)
+		}
+	}
+	return &cc
+}
+
 // sdnApplyIDS (after the ruleset): restart on a new configuration, reload
 // rules for a new suppress list, stop when turned off.
 func sdnApplyIDS(c *sdn.Config, confChanged, thrChanged bool, res *SDNApplyResult) {
+	c = sdnIDSLiveNetworks(c)
 	if !c.IDSRuns() {
 		if confChanged {
 			sdnRun.Run(nil, "systemctl", "stop", sdnIDSUnitName) //nolint:errcheck

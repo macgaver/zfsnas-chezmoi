@@ -140,7 +140,7 @@
   }
   document.addEventListener('fullscreenchange', onFullChange);
   document.addEventListener('webkitfullscreenchange', onFullChange);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && T.fullwin && document.getElementById('fwt-mapcard')) toggleMapFull(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && T.fullwin && document.getElementById('fwt-mapcard')) { e.preventDefault(); toggleMapFull(); } });
   // Redraw only the map, inside the card that is full screen.
   function rebuildMap() {
     const c = document.getElementById('fwt-mapcard');

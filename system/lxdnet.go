@@ -602,10 +602,10 @@ auto %s
 iface %s inet manual
     pre-up ip link add link %s name %s type vlan id %d
     post-down ip link del %s
-%s
+%s%s
 `, znasManagedVLANStart, iface, vid,
 		iface, iface, parent, iface, vid, iface,
-		znasManagedVLANEnd)
+		ipv6OffLine(iface), znasManagedVLANEnd)
 
 	// Read current file.
 	existing, _ := os.ReadFile("/etc/network/interfaces")
@@ -787,17 +787,10 @@ func CreateLXDNetwork(req LXDNetworkCreateRequest) error {
 		if ipv4 == "" {
 			ipv4 = "none"
 		}
-		ipv6 := req.IPv6Address
-		if ipv6 == "" {
-			ipv6 = "none"
-		}
 		args := []string{"network", "create", req.Name,
 			"ipv4.address=" + ipv4,
 			fmt.Sprintf("ipv4.nat=%v", req.IPv4NAT),
-			"ipv6.address=" + ipv6,
-		}
-		if ipv6 != "none" {
-			args = append(args, fmt.Sprintf("ipv6.nat=%v", req.IPv6NAT))
+			"ipv6.address=none", // ZNAS is IPv4-only (req.IPv6Address is ignored)
 		}
 		if mtuArg != "" {
 			args = append(args, mtuArg)
@@ -932,6 +925,9 @@ func EditLXDNetwork(req LXDNetworkEditRequest) error {
 	// "Cannot use ipv4.dhcp when ipv4.address is unset".
 	keys := make([]string, 0, len(req.Config))
 	for k := range req.Config {
+		if strings.HasPrefix(k, "ipv6.") {
+			continue // IPv4-only: turned off below, never set
+		}
 		keys = append(keys, k)
 	}
 	sort.Slice(keys, func(i, j int) bool {
@@ -952,6 +948,26 @@ func EditLXDNetwork(req LXDNetworkEditRequest) error {
 				return fmt.Errorf("set %s: %s", k, strings.TrimSpace(string(out)))
 			}
 		}
+	}
+	return lxdNetworkIPv6Off(req.Name)
+}
+
+// lxdNetworkIPv6Off turns IPv6 off on a managed network that has it (ZNAS
+// is IPv4-only): its IPv6 options unset, its address set to none. Networks
+// Incus does not manage (no config) are left alone.
+func lxdNetworkIPv6Off(name string) error {
+	out, err := exec.Command("incus", "network", "get", name, "ipv6.address").Output()
+	if err != nil {
+		return nil
+	}
+	if v := strings.TrimSpace(string(out)); v == "" || v == "none" {
+		return nil
+	}
+	for _, k := range []string{"ipv6.dhcp", "ipv6.dhcp.stateful", "ipv6.dhcp.ranges", "ipv6.nat", "ipv6.firewall", "ipv6.routing"} {
+		exec.Command("incus", "network", "unset", name, k).Run() //nolint:errcheck — not set is fine
+	}
+	if out, err := exec.Command("incus", "network", "set", name, "ipv6.address", "none").CombinedOutput(); err != nil {
+		return fmt.Errorf("turn IPv6 off: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
 }

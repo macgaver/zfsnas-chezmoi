@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -40,6 +41,9 @@ func (c *sdnPTRCache) reset() { c.mu.Lock(); c.m = map[string]sdnPTREntry{}; c.m
 
 var sdnHostNameCache = &sdnPTRCache{m: map[string]sdnPTREntry{}}
 
+// sdnHostIncusNets (tests replace it).
+var sdnHostIncusNets = SDNIncusNetworks
+
 // SDNHostNames answers for up to 16 addresses (the rest is ignored), the
 // reverse-DNS lookups in parallel.
 func SDNHostNames(c *sdn.Config, ips []string, now time.Time) map[string]SDNHostName {
@@ -50,6 +54,17 @@ func SDNHostNames(c *sdn.Config, ips []string, now time.Time) map[string]SDNHost
 	for _, l := range SDNDHCPLeases(c) {
 		if l.Hostname != "" {
 			leases[l.IP] = l.Hostname
+		}
+	}
+	// Instances on VMs & Containers networks (host-nat): Incus' own leases,
+	// read only when an address is not the Firewall's.
+	if slices.ContainsFunc(ips, func(s string) bool { return leases[s] == "" }) {
+		for _, n := range sdnHostIncusNets() {
+			for _, l := range n.Leases {
+				if l.Hostname != "" && leases[l.Address] == "" {
+					leases[l.Address] = l.Hostname
+				}
+			}
 		}
 	}
 	out := map[string]SDNHostName{}

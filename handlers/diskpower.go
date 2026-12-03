@@ -3,7 +3,6 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
-	"os/exec"
 	"zfsnas/internal/audit"
 	"zfsnas/internal/config"
 	"zfsnas/system"
@@ -71,7 +70,7 @@ func HandleUpdateDiskPower(appCfg *config.AppConfig) http.HandlerFunc {
 // HandleInstallHdparm runs apt-get install hdparm.
 // POST /api/disks/power/install
 func HandleInstallHdparm(w http.ResponseWriter, r *http.Request) {
-	out, err := exec.Command("sudo", "apt-get", "install", "-y", "-q", "hdparm").CombinedOutput()
+	out, err := system.AptInstall(nil, "hdparm")
 	if err != nil {
 		jsonErr(w, http.StatusInternalServerError, string(out))
 		return

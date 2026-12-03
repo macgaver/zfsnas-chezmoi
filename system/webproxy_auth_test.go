@@ -87,7 +87,8 @@ func TestWebProxyAuthKey(t *testing.T) {
 	if k2, _ := WebProxyAuthKey(dir); k2 != k {
 		t.Error("the key must be stable across restarts")
 	}
-	if !WebProxyAuthKeyOK(dir, k) || WebProxyAuthKeyOK(dir, k[:63]+"0") || WebProxyAuthKeyOK(dir, "") {
+	wrong := k[:63] + map[bool]string{true: "1", false: "0"}[k[63] == '0'] // differs from k in its last character
+	if !WebProxyAuthKeyOK(dir, k) || WebProxyAuthKeyOK(dir, wrong) || WebProxyAuthKeyOK(dir, "") {
 		t.Error("key comparison")
 	}
 }

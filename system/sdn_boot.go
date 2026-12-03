@@ -299,15 +299,24 @@ func SDNRestorePreSDN(st sdn.Store, state sdn.State, verbatim bool) error {
 	SDNReconcileVIPs(nil)                               // virtual IPs leave with the Firewall
 	if cur, err := os.ReadFile(hostInterfacesPath); err == nil {
 		bridged := map[string]bool{}
+		// A network port's "Allow VMs" bridge stays, as a host bridge: it
+		// holds the server's address on that network and VMs may use it.
+		keep := map[string]sdn.Interface{}
 		if c != nil {
 			for _, in := range c.Interfaces {
 				if in.Owned && in.AllowVMs {
 					bridged[in.Device] = true
 				}
+				if in.PortBridged() && !in.Disabled && !verbatim {
+					keep[sdn.BridgeDeviceName(in.Device)] = in
+				}
 			}
 		}
 		devs := sdn.OwnedDevices(string(cur))
 		for i := len(devs) - 1; i >= 0; i-- {
+			if _, ok := keep[devs[i]]; ok {
+				continue
+			}
 			if bridged[devs[i]] {
 				sdnRun.Run(nil, "ifdown", "--force", sdn.BridgeDeviceName(devs[i])) //nolint:errcheck
 			}
@@ -333,15 +342,19 @@ func SDNRestorePreSDN(st sdn.Store, state sdn.State, verbatim bool) error {
 				return err
 			}
 		} else {
-			if out := sdn.SpliceOwned(string(cur), nil); out != string(cur) {
+			out := sdn.SpliceOwned(string(cur), nil)
+			for _, in := range keep {
+				out = sdn.InsertAfterStanza(out, in.Device, "# Bridge of "+strings.Join(strings.Fields(in.Name), " ")+", kept when the Firewall was turned off\n"+strings.TrimRight(sdn.PortBridgeStanza(in), "\n"))
+			}
+			if out != string(cur) {
 				if err := sdnWriteInterfaces(hostInterfacesPath, []byte(out)); err != nil {
 					return err
 				}
 			}
 			if c != nil && state.PreSDNInterfaces != "" {
 				for _, in := range c.Interfaces {
-					if in.Owned {
-						continue
+					if _, ok := keep[sdn.BridgeDeviceName(in.Device)]; in.Owned || (ok && in.PortBridged()) {
+						continue // a kept bridge's port stays without an address
 					}
 					was := parseHostBridgeConfig([]byte(state.PreSDNInterfaces), in.Device)
 					now := parseHostBridgeConfig(mustRead(hostInterfacesPath), in.Device)
@@ -458,6 +471,8 @@ func SDNRefreshRuleset(st sdn.Store, env sdn.Env) error {
 	if ch, err := sdnDDNSFiles(c); err == nil {
 		sdnApplyDDNS(ch, &res)
 	}
+	// A configured MTU older versions did not apply (adopted ports/bridges).
+	sdnApplyMTU(nil, c, &res, true)
 	for _, w := range res.Warnings {
 		log.Printf("[sdn] %s", w)
 	}

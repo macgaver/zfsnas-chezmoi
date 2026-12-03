@@ -187,3 +187,19 @@ func TestSDNReuseLastInterfaces(t *testing.T) {
 		t.Fatal("addressing chosen in the wizard must win")
 	}
 }
+
+// A port's VM bridge kept by Disable is adopted again as that interface.
+func TestSDNReuseLastInterfaces_KeptPortBridge(t *testing.T) {
+	last := sdnBaseConfig()
+	last.Interfaces = append(last.Interfaces,
+		sdn.Interface{ID: "if2nodes", Name: "2nodes-link", Kind: "physical", Device: "enp7s0", Role: "lan", IPv4Mode: "dhcp", AllowVMs: true})
+	last.Normalize()
+	body := []sdn.Interface{
+		{ID: "new00001", Name: "enp5s0", Kind: "physical", Device: "enp5s0", Role: "lan", IPv4Mode: "dhcp"},
+		{ID: "new00002", Name: "br-enp7s0", Kind: "bridge", Device: "br-enp7s0", Role: "lan", IPv4Mode: "dhcp"},
+	}
+	got := sdnReuseLastInterfaces(last, body, "", false)
+	if len(got) != 2 || got[1].ID != "if2nodes" || got[1].Kind != "bridge" || got[1].Device != "br-enp7s0" {
+		t.Fatalf("%+v", got)
+	}
+}

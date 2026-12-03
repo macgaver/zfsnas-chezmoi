@@ -105,6 +105,20 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	// A bridge port hands its frames to the bridge: a PPPoE session on the
+	// port itself would never see an answer.
+	for i, in := range c.Interfaces {
+		if !in.PortBridged() {
+			continue
+		}
+		for _, o := range c.Interfaces {
+			if o.Kind == "pppoe" && o.Parent == in.Device {
+				add(fmt.Sprintf("interfaces[%d].allow_vms", i), "%s runs on %s: a port carrying VMs cannot also carry a PPPoE link", o.Name, in.Device)
+				break
+			}
+		}
+	}
+
 	c.validateDisabled(add)
 
 	gnames := map[string]bool{}
@@ -396,8 +410,18 @@ func (c *Config) checkInterface(in Interface, ids, devices, vlans map[string]boo
 	if devices[in.Device] {
 		return "device|" + in.Device + " is already used by another interface"
 	}
+	if in.AllowVMs && !in.VMBridged() {
+		return "allow_vms|VMs and containers can join a VLAN or a network port only"
+	}
+	if in.AllowVMs && in.Kind == "physical" && in.Owned {
+		return "allow_vms|only an adopted network port can carry VMs"
+	}
 	if l3 := in.L3Device(); l3 != in.Device && devices[l3] {
-		return "vlan_tag|its VM network bridge " + l3 + " is already used by another interface"
+		field := "vlan_tag"
+		if in.Kind == "physical" {
+			field = "allow_vms"
+		}
+		return field + "|its VM network bridge " + l3 + " is already used by another interface"
 	}
 	switch in.Role {
 	case "wan", "lan", "":
@@ -435,6 +459,9 @@ func (c *Config) checkRule(r Rule) (field, msg string) {
 	}
 	if r.Gateway != "" && c.GatewayByID(r.Gateway) == nil {
 		return "gateway", "its gateway no longer exists"
+	}
+	if r.Forward != "" { // made from its port forward, checked there
+		return "", ""
 	}
 	switch r.Action {
 	case "allow", "block", "reject":

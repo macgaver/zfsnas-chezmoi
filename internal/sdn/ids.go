@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -15,6 +16,11 @@ import (
 type IDSSettings struct {
 	Enabled    bool     `json:"enabled"`
 	Interfaces []string `json:"interfaces"` // interface ids; none = every WAN
+	// Networks: VMs & Containers (Incus) networks with their own address
+	// (host-nat) that Suricata listens on as well as the interfaces (or
+	// WANs). Incus keeps running them;
+	// their subnet joins HOME_NET.
+	Networks []IDSNetwork `json:"networks"`
 	// Sources: free rule sets added to ET Open (always on), by their
 	// suricata-update names.
 	Sources []string `json:"sources"`
@@ -25,6 +31,15 @@ type IDSSettings struct {
 	AlertSeverity int           `json:"alert_severity"`
 	Suppressed    []IDSSuppress `json:"suppressed"`
 }
+
+// IDSNetwork is an Incus network watched by intrusion detection. Subnet is
+// its address when chosen (refreshed from Incus at each apply).
+type IDSNetwork struct {
+	Name   string `json:"name"`   // the Incus network = its bridge device
+	Subnet string `json:"subnet"` // CIDR, e.g. 10.156.105.0/24
+}
+
+var idsNetNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$`)
 
 // IDSSuppress silences a signature, everywhere or for one address.
 type IDSSuppress struct {
@@ -73,6 +88,34 @@ func (c *Config) normalizeIDS() {
 	if s.Interfaces == nil {
 		s.Interfaces = []string{}
 	}
+	if s.Networks == nil {
+		s.Networks = []IDSNetwork{}
+	}
+	// A watched Incus network since added as a Firewall interface (kept in
+	// Incus): watched as that interface.
+	nets := s.Networks[:0]
+	for _, n := range s.Networks {
+		var as *Interface
+		for i := range c.Interfaces {
+			if in := &c.Interfaces[i]; in.ID != "" && (in.Device == n.Name || in.L3Device() == n.Name) {
+				as = in
+				break
+			}
+		}
+		if as == nil {
+			nets = append(nets, n)
+		} else if !slices.Contains(s.Interfaces, as.ID) {
+			if len(s.Interfaces) == 0 { // keep watching the WANs it watched by default
+				for _, in := range c.Interfaces {
+					if in.Role == "wan" && in.ID != as.ID {
+						s.Interfaces = append(s.Interfaces, in.ID)
+					}
+				}
+			}
+			s.Interfaces = append(s.Interfaces, as.ID)
+		}
+	}
+	s.Networks = nets
 	if s.Sources == nil {
 		for _, src := range IDSSources {
 			if src.Default {
@@ -104,6 +147,11 @@ func (c *Config) IDSDevices() []string {
 			out = append(out, in.L3Device())
 		}
 	}
+	for _, n := range c.IDS.Networks {
+		if !slices.Contains(out, n.Name) {
+			out = append(out, n.Name)
+		}
+	}
 	sort.Strings(out)
 	return out
 }
@@ -121,7 +169,28 @@ func (c *Config) validateIDS(add func(path, format string, a ...any)) {
 			break
 		}
 	}
-	watched := len(s.Interfaces) > 0
+	devs := map[string]bool{}
+	for _, in := range c.Interfaces {
+		devs[in.Device], devs[in.L3Device()] = true, true
+	}
+	seenNet := map[string]bool{}
+	for _, n := range s.Networks {
+		switch {
+		case !idsNetNameRe.MatchString(n.Name):
+			add("ids.networks", "%q is not a network name", n.Name)
+		case devs[n.Name]: // Normalize moves it to the interfaces
+			add("ids.networks", "%s is a Firewall interface — choose it among the interfaces", n.Name)
+		case seenNet[n.Name]:
+			add("ids.networks", "%s is listed twice", n.Name)
+		}
+		seenNet[n.Name] = true
+		if n.Subnet != "" {
+			if _, err := netip.ParsePrefix(n.Subnet); err != nil {
+				add("ids.networks", "%s: %q is not a subnet", n.Name, n.Subnet)
+			}
+		}
+	}
+	watched := len(s.Interfaces) > 0 || len(s.Networks) > 0
 	for _, in := range c.Interfaces {
 		watched = watched || in.Role == "wan" // a disabled one counts: it comes back
 	}
@@ -187,6 +256,24 @@ func RenderSuricataYAML(c *Config, p IDSPaths) string {
 	}
 	if len(home) == 0 {
 		home = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}
+	}
+	// Watched VMs & Containers networks: their instances are ours too (after
+	// the fallback: one of them alone must not narrow it).
+	for _, n := range c.IDS.Networks {
+		pfx, err := netip.ParsePrefix(n.Subnet)
+		if err != nil || seen[pfx.Masked().String()] {
+			continue
+		}
+		seen[pfx.Masked().String()] = true
+		inside := false
+		for _, h := range home {
+			if hp, err := netip.ParsePrefix(h); err == nil && hp.Bits() <= pfx.Bits() && hp.Contains(pfx.Addr()) {
+				inside = true
+			}
+		}
+		if !inside {
+			home = append(home, pfx.Masked().String())
+		}
 	}
 	var b strings.Builder
 	b.WriteString("%YAML 1.1\n---\n# Managed by ZNAS Firewall — rewritten on every apply and at boot.\n")

@@ -437,6 +437,12 @@ func renderHost(root, uriVar string, h Host, login bool, form *formAuth, d Domai
 		timeout = DefaultTimeoutS
 	}
 	fmt.Fprintf(&b, "        proxy_pass %s://%s;\n", h.Target.Scheme, up.String())
+	// Redirects from the app to its own internal address, or to
+	// http://<this name>/… (an app that does not know it is behind HTTPS),
+	// go to https://<this name>[:public port]/… instead of a detour through
+	// port 80 or a dropped public port.
+	fmt.Fprintf(&b, "        proxy_redirect %s://%s/ https://$host%s/;\n", h.Target.Scheme, up.String(), portSuffix)
+	fmt.Fprintf(&b, "        proxy_redirect http://$host/ https://$host%s/;\n        proxy_redirect http://$host:80/ https://$host%s/;\n", portSuffix, portSuffix)
 	// The proxy's headers, each replaced by a custom one of the same name.
 	custom := map[string]bool{}
 	for _, x := range h.Options.Headers {

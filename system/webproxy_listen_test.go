@@ -65,4 +65,3 @@ func TestListenSettingsValidation(t *testing.T) {
 		}
 	}
 }
-

@@ -19,6 +19,9 @@ set -u
 IF_FILE=/etc/network/interfaces
 MARKER=/etc/network/.zfsnas-generated
 log() { echo "<4>zfsnas-netgen: $*" > /dev/kmsg 2>/dev/null || echo "zfsnas-netgen: $*"; }
+# IPv4-only: every stanza turns IPv6 off as it comes up (same line the portal
+# writes — system/ipv4only.go ipv6OffLine; with 90-znas-ipv4only.conf).
+v6off() { printf '    post-up sysctl -q -w net/ipv6/conf/%s/disable_ipv6=1 || true\n' "$1"; }
 
 [ -e "$MARKER" ] && { log "already generated — leaving $IF_FILE alone"; exit 0; }
 mkdir -p /etc/network/interfaces.d
@@ -63,16 +66,16 @@ for n in $nics; do
         # through a single `ifup -a` path, which the bridge stanzas require.
         # The member NIC is `inet manual` — it must NOT take an address of its
         # own, or the host ends up with two DHCP clients on one link.
-        printf 'auto %s\niface %s inet manual\n\n' "$n" "$n" >> "$IF_FILE"
+        { printf 'auto %s\niface %s inet manual\n' "$n" "$n"; v6off "$n"; echo; } >> "$IF_FILE"
         # No `hwaddress ether` and no `bridge-vlan-aware`: on kernel >= 7 both
         # break bridge bring-up on Ubuntu 26.04 (see bridgeKernelStanzaTail —
         # the appliance always ships a 7.x kernel, so the safe shape is the
         # only one emitted here).
-        printf 'auto %s\niface %s inet dhcp\n    bridge_ports %s\n    bridge_stp off\n    bridge_fd 0\n\n' \
-            "$br" "$br" "$n" >> "$IF_FILE"
+        { printf 'auto %s\niface %s inet dhcp\n    bridge_ports %s\n    bridge_stp off\n    bridge_fd 0\n' \
+            "$br" "$br" "$n"; v6off "$br"; echo; } >> "$IF_FILE"
         log "$n has link — bridged as $br (bridge holds the DHCP lease)"
     else
-        printf 'auto %s\niface %s inet dhcp\n\n' "$n" "$n" >> "$IF_FILE"
+        { printf 'auto %s\niface %s inet dhcp\n' "$n" "$n"; v6off "$n"; echo; } >> "$IF_FILE"
         log "$n has no link — plain DHCP, no bridge"
     fi
 done

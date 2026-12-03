@@ -544,12 +544,25 @@ func StartWebProxyWatchdog(configDir string) {
 	wpWatchOnce.Do(func() {
 		go func() {
 			time.Sleep(time.Minute)
+			first, id := true, WebProxyBuildID()
 			for {
 				if c, err := webproxy.Load(configDir); err == nil && c.Enabled && !LoadWebProxyState(configDir).UserStopped {
 					if err := WebProxySyncLocalDNS(configDir); err != nil {
 						log.Printf("[webproxy] local DNS: %v", err)
 					}
-					if ok, why := webProxyHealthy(); !ok {
+					ok, why := webProxyHealthy()
+					// After a portal upgrade: render the live configuration
+					// again once (new nginx settings take effect without a save).
+					if st := LoadWebProxyState(configDir); first && ok && st.Gen != "" && id != "" && st.RenderedBy != id {
+						log.Printf("[webproxy] portal updated: refreshing the proxy configuration")
+						ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+						if _, err := WebProxySync(ctx, configDir, nil); err != nil {
+							log.Printf("[webproxy] refresh after update failed: %v", err)
+						}
+						cancel()
+					}
+					first = false
+					if !ok {
 						log.Printf("[webproxy] %s: repairing", why)
 						ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 						if _, err := WebProxySync(ctx, configDir, nil); err != nil {
