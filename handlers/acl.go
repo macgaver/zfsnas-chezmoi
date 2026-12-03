@@ -2,7 +2,10 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,7 +53,7 @@ func aclShareRefs(excludeSMB, excludeNFS string) []system.ACLShareRef {
 					continue
 				}
 				for _, dk := range disks[in.Name] {
-					if dk.Pool == "" && strings.HasPrefix(dk.Source, "/") && !strings.HasPrefix(dk.Source, "/dev/") {
+					if dk.Pool == "" && strings.HasPrefix(dk.Source, "/") && !strings.HasPrefix(dk.Source, "/dev/") && virtiofsFolder(dk.Source) {
 						refs = append(refs, system.ACLShareRef{Kind: "virtiofs", Name: in.Name, Path: dk.Source})
 					}
 				}
@@ -320,3 +323,21 @@ func HandleACLCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// aclStat is os.Stat; a var so tests can fake the host's files.
+var aclStat = os.Stat
+
+// virtiofsFolder: a VM disk device with a host path is a VirtIO-FS share only
+// when that path is a folder. An image file (data.img, a USB stick image) is
+// attached as a virtual disk — ACLs do not apply — and a path that no longer
+// exists (its dataset deleted) shares nothing: counting it pinned a false
+// warning on whatever dataset still holds the path, up to the pool's root
+// (.3 NVMEPool, 2026-12-03). A path the portal cannot read counts, so a real
+// share is never missed.
+func virtiofsFolder(path string) bool {
+	st, err := aclStat(path)
+	if err != nil {
+		return !errors.Is(err, fs.ErrNotExist)
+	}
+	return st.IsDir()
+}
