@@ -116,7 +116,7 @@ Requires a valid session cookie. Admin-only endpoints are marked **[admin]**.
 | `POST` | `/api/snapshot-schedules` | **[admin]** Create a policy |
 | `PUT` | `/api/snapshot-schedules/{id}` | **[admin]** Update a policy |
 | `DELETE` | `/api/snapshot-schedules/{id}` | **[admin]** Delete a policy |
-| `POST` | `/api/snapshot-schedules/{id}/run-now` | **[admin]** Trigger a policy immediately |
+| `POST` | `/api/snapshot-schedules/{id}/run-now` | **[admin]** Trigger a policy immediately. `?confirm=remote` or `?confirm=local`: the user confirmed deleting what that replication needs gone on its destination (see `last_rep_confirm` / `last_local_repl_confirm`) |
 
 ### Disks
 

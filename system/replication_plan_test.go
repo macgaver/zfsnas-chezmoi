@@ -1,0 +1,188 @@
+package system
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func snaps(s ...string) []replSnap {
+	var out []replSnap
+	for _, x := range s {
+		n, g, _ := strings.Cut(x, ":")
+		out = append(out, replSnap{Name: n, GUID: g})
+	}
+	return out
+}
+
+func TestPlanReplication(t *testing.T) {
+	src := snaps("a:1", "b:2", "c:3", "d:4")
+	cases := []struct {
+		name     string
+		dst      replDest
+		send     string
+		mode     string
+		base     string
+		kind     string
+		destroys string
+	}{
+		{"no destination", replDest{}, "d", replFull, "", "", ""},
+		{"empty destination", replDest{Exists: true, Used: 98304}, "d", replFull, "", "", ""},
+		{"data, no snapshot", replDest{Exists: true, Used: 5 << 30}, "d", replBlocked, "", ReplConfirmNotEmpty, ""},
+		// The reporter's case: state lost after a reinstall, both sides share b and c.
+		{"common snapshots", replDest{Exists: true, Snaps: snaps("a:1", "b:2", "c:3")}, "d", replIncremental, "c", "", ""},
+		// Matched on GUID, not name (renamed on the destination).
+		{"renamed on destination", replDest{Exists: true, Snaps: snaps("x:2")}, "d", replIncremental, "b", "", ""},
+		{"already sent", replDest{Exists: true, Snaps: snaps("c:3", "d:4")}, "d", replUpToDate, "d", "", ""},
+		{"new snapshot not made yet", replDest{Exists: true, Snaps: snaps("c:3", "d:4")}, "", replIncremental, "d", "", ""},
+		{"destination diverged", replDest{Exists: true, Snaps: snaps("b:2", "z:99", "y:98")}, "d", replBlocked, "b", ReplConfirmDiverged, "z,y"},
+		{"nothing in common", replDest{Exists: true, Snaps: snaps("p:7", "q:8")}, "d", replBlocked, "", ReplConfirmNoCommon, "p,q"},
+	}
+	for _, c := range cases {
+		p := planReplication(src, c.dst, c.send)
+		if p.Mode != c.mode || p.Base != c.base || p.Kind != c.kind || strings.Join(p.Destroy, ",") != c.destroys {
+			t.Errorf("%s: got %+v", c.name, p)
+		}
+	}
+}
+
+// fakeZFS answers zfs list/destroy for a local source and a destination
+// reached as "dst" (or locally when target is "").
+type fakeZFS struct {
+	src, dst  []replSnap
+	dstExists bool
+	dstUsed   int64
+	children  []string // extra snapshots under the destination (recursive)
+	cmds      []string
+	sshErr    bool
+}
+
+func (f *fakeZFS) run(target string, args ...string) (string, error) {
+	f.cmds = append(f.cmds, target+"|"+strings.Join(args, " "))
+	if target != "" && f.sshErr {
+		return "ssh: connect to host x port 22: Connection refused\n", errors.New("exit status 255")
+	}
+	ds := args[len(args)-1]
+	switch {
+	case args[0] == "destroy":
+		return "", nil
+	case strings.Contains(strings.Join(args, " "), "-o name,used"):
+		if !f.dstExists {
+			return "cannot open '" + ds + "': dataset does not exist\n", errors.New("exit status 1")
+		}
+		return fmt.Sprintf("%s\t%d\n", ds, f.dstUsed), nil
+	case strings.Contains(strings.Join(args, " "), "-r"):
+		var b strings.Builder
+		for _, s := range f.dst {
+			b.WriteString(ds + "@" + s.Name + "\n")
+		}
+		for _, c := range f.children {
+			b.WriteString(c + "\n")
+		}
+		return b.String(), nil
+	}
+	list := f.src
+	if ds == "back/dst" {
+		list = f.dst
+	}
+	var b strings.Builder
+	for _, s := range list {
+		fmt.Fprintf(&b, "%s@%s\t%s\n", ds, s.Name, s.GUID)
+	}
+	return b.String(), nil
+}
+
+func withFakeZFS(t *testing.T, f *fakeZFS) {
+	old := replRunner
+	replRunner = f.run
+	t.Cleanup(func() { replRunner = old })
+}
+
+func (f *fakeZFS) destroyed() []string {
+	var out []string
+	for _, c := range f.cmds {
+		if _, a, _ := strings.Cut(c, "|"); strings.HasPrefix(a, "destroy") {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func TestReplPrepare_NeverDeletesWithoutConfirmation(t *testing.T) {
+	f := &fakeZFS{src: snaps("a:1", "b:2"), dst: snaps("p:7", "q:8"), dstExists: true}
+	withFakeZFS(t, f)
+	var log []string
+	say := func(s string) { log = append(log, s) }
+	_, err := replPrepare("root@h", "tank/src", "back/dst", "b", "", false, false, say)
+	var c *ReplicationConfirmError
+	if !errors.As(err, &c) || c.Kind != ReplConfirmNoCommon || len(c.Destroy) != 2 {
+		t.Fatalf("err %v", err)
+	}
+	if !strings.Contains(err.Error(), "Nothing was deleted") {
+		t.Fatalf("message %q", err)
+	}
+	if d := f.destroyed(); len(d) != 0 {
+		t.Fatalf("deleted without confirmation: %v", d)
+	}
+	// Confirmed: every destination snapshot goes, children's too, then a full send.
+	f.children = []string{"back/dst/child@p"}
+	p, err := replPrepare("root@h", "tank/src", "back/dst", "b", "", true, true, say)
+	if err != nil || p.Mode != replFull {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if d := strings.Join(f.destroyed(), ","); d != "destroy back/dst@p,destroy back/dst@q,destroy back/dst/child@p" {
+		t.Fatalf("destroyed %s", d)
+	}
+}
+
+func TestReplPrepare_Diverged(t *testing.T) {
+	f := &fakeZFS{src: snaps("a:1", "b:2", "c:3"), dst: snaps("a:1", "b:2", "z:99"), dstExists: true}
+	withFakeZFS(t, f)
+	if _, err := replPrepare("root@h", "tank/src", "back/dst", "c", "", true, false, func(string) {}); err == nil || len(f.destroyed()) != 0 {
+		t.Fatalf("err %v, %v", err, f.destroyed())
+	}
+	p, err := replPrepare("root@h", "tank/src", "back/dst", "c", "", true, true, func(string) {})
+	if err != nil || p.Mode != replIncremental || p.Base != "b" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if d := strings.Join(f.destroyed(), ","); d != "destroy -r back/dst@z" {
+		t.Fatalf("destroyed %s", d)
+	}
+}
+
+// The reporter's case: LastSnap lost, both sides still share snapshots.
+func TestReplPrepare_LostStateUsesCommonSnapshot(t *testing.T) {
+	f := &fakeZFS{src: snaps("a:1", "b:2", "c:3"), dst: snaps("a:1", "b:2"), dstExists: true}
+	withFakeZFS(t, f)
+	var log []string
+	p, err := replPrepare("root@h", "tank/src", "back/dst", "c", "", false, false, func(s string) { log = append(log, s) })
+	if err != nil || p.Mode != replIncremental || p.Base != "b" || len(f.destroyed()) != 0 {
+		t.Fatalf("%+v %v %v", p, err, f.destroyed())
+	}
+	// A stale hint is reported, not used.
+	log = nil
+	p, _ = replPrepare("root@h", "tank/src", "back/dst", "c", "a", false, false, func(s string) { log = append(log, s) })
+	if p.Base != "b" || !strings.Contains(strings.Join(log, "\n"), "@a is not on both sides") {
+		t.Fatalf("%+v %v", p, log)
+	}
+}
+
+// An unreachable destination is an error, never a full send.
+func TestReplPrepare_UnreachableDestination(t *testing.T) {
+	f := &fakeZFS{src: snaps("a:1"), sshErr: true}
+	withFakeZFS(t, f)
+	_, err := replPrepare("root@h", "tank/src", "back/dst", "a", "", false, true, func(string) {})
+	if err == nil || !strings.Contains(err.Error(), "Connection refused") || len(f.destroyed()) != 0 {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestReplPrepare_FreshDestination(t *testing.T) {
+	f := &fakeZFS{src: snaps("a:1")}
+	withFakeZFS(t, f)
+	p, err := replPrepare("", "tank/src", "back/dst", "a", "", false, false, func(string) {})
+	if err != nil || p.Mode != replFull {
+		t.Fatalf("%+v %v", p, err)
+	}
+}

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -119,6 +120,8 @@ func HandleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 			p.LastLocalReplStatus = existing.LastLocalReplStatus
 			p.LastLocalReplError = existing.LastLocalReplError
 			p.LastLocalReplSnap = existing.LastLocalReplSnap
+			p.LastRepConfirm = existing.LastRepConfirm
+			p.LastLocalReplConfirm = existing.LastLocalReplConfirm
 			policies[i] = p
 			found = true
 			break
@@ -278,6 +281,11 @@ func HandleRunScheduleNow(appCfg *config.AppConfig) http.HandlerFunc {
 			jsonErr(w, http.StatusNotFound, "schedule not found")
 			return
 		}
+		// After the user confirmed what a replication deletes on its
+		// destination (#195): this run only.
+		if c := r.URL.Query().Get("confirm"); c == "remote" || c == "local" {
+			policies[idx].AllowDestroy = c
+		}
 		if err := execScheduledSnapshot(&policies[idx], appCfg); err != nil {
 			_ = scheduler.SavePolicies(policies)
 			jsonErr(w, http.StatusInternalServerError, err.Error())
@@ -393,7 +401,8 @@ func execScheduledSnapshot(p *scheduler.Policy, appCfg *config.AppConfig) error 
 				localLogBuf.WriteByte('\n')
 			}
 		}
-		if localSnap, localErr := system.RunLocalReplication(p.Dataset, name, p.LocalReplDataset, p.LastLocalReplSnap, p.LocalReplRecursive, p.LocalReplCompressed, collectLocal); localErr != nil {
+		if localSnap, localErr := system.RunLocalReplication(p.Dataset, name, p.LocalReplDataset, p.LastLocalReplSnap, p.LocalReplRecursive, p.LocalReplCompressed, p.AllowDestroy == "local", collectLocal); localErr != nil {
+			p.LastLocalReplConfirm = replConfirmOf(localErr)
 			log.Printf("[local-replication] policy %s failed: %v", p.ID, localErr)
 			p.LastDetails = "Snapshot ok · Local replication failed: " + localErr.Error()
 			p.LastLocalReplStatus = "error"
@@ -417,6 +426,7 @@ func execScheduledSnapshot(p *scheduler.Policy, appCfg *config.AppConfig) error 
 			p.LastLocalReplStatus = "ok"
 			p.LastLocalReplError = ""
 			p.LastLocalReplSnap = localSnap
+			p.LastLocalReplConfirm = nil
 			audit.Log(audit.Entry{
 				Action:  audit.ActionRunReplication,
 				Target:  p.Dataset,
@@ -467,13 +477,13 @@ func execScheduledSnapshot(p *scheduler.Policy, appCfg *config.AppConfig) error 
 				repLogBuf.WriteByte('\n')
 			}
 		}
-		if repSnap, repErr := system.RunReplication(task, collectLine, name); repErr != nil {
+		if repSnap, repErr := system.RunReplication(task, collectLine, name, p.AllowDestroy == "remote"); repErr != nil {
+			p.LastRepConfirm = replConfirmOf(repErr)
 			log.Printf("[replication] policy %s replication failed: %v", p.ID, repErr)
 			p.LastDetails = "Snapshot ok · Replication failed: " + repErr.Error()
 			p.LastRepStatus = "error"
 			p.LastRepError = repErr.Error()
 			p.LastRepLog = repLogBuf.String()
-			p.LastRepSnap = "" // reset so next run does a full send instead of retrying a stale base
 			audit.Log(audit.Entry{
 				Action:  audit.ActionRunReplication,
 				Target:  p.Dataset,
@@ -493,7 +503,8 @@ func execScheduledSnapshot(p *scheduler.Policy, appCfg *config.AppConfig) error 
 			p.LastRepStatus = "ok"
 			p.LastRepError = ""
 			p.LastRepLog = repLogBuf.String()
-			p.LastRepSnap = repSnap // persist for incremental send next time
+			p.LastRepSnap = repSnap // hint only: the base is checked on both sides
+			p.LastRepConfirm = nil
 			audit.Log(audit.Entry{
 				Action:  audit.ActionRunReplication,
 				Target:  p.Dataset,
@@ -504,6 +515,16 @@ func execScheduledSnapshot(p *scheduler.Policy, appCfg *config.AppConfig) error 
 	}
 
 	return nil
+}
+
+// replConfirmOf: what the user must confirm when a replication stopped
+// before deleting anything on its destination; nil for other errors.
+func replConfirmOf(err error) *scheduler.ReplConfirm {
+	var c *system.ReplicationConfirmError
+	if !errors.As(err, &c) {
+		return nil
+	}
+	return &scheduler.ReplConfirm{Kind: c.Kind, Dest: c.Dest, Base: c.Base, Destroy: c.Destroy, Used: c.Used, Message: c.Error()}
 }
 
 // replicationDestinations lists the local replication targets of every

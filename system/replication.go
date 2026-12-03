@@ -10,40 +10,48 @@ import (
 	"zfsnas/internal/config"
 )
 
-// snapshotExists returns true if the named snapshot exists on this host.
-func snapshotExists(fullSnapName string) bool {
-	err := exec.Command("sudo", "zfs", "list", "-t", "snapshot", "-H", fullSnapName).Run()
-	return err == nil
-}
-
-// RunReplication executes a ZFS send/receive replication job. It:
-//  1. Creates a new snapshot (or reuses existingSnap if provided)
-//  2. Sends it to the remote host using zfs send | ssh zfs receive
-//  3. Returns the new snapshot name so the caller can update task.LastSnap
+// RunReplication sends a snapshot to a remote host (zfs send | ssh zfs receive).
 //
-// existingSnap, if non-empty, is the full dataset@snap name of an already-created
-// snapshot to replicate — no new snapshot will be created.
-// send is called with each line of combined output from the pipeline.
-// RunReplication executes a ZFS send/receive replication job.
-// existingSnap, if non-empty, is the full "dataset@snapname" of an already-created snapshot.
-// Returns the snap-name suffix (the part after "@") so callers can store it as LastSnap.
-func RunReplication(task *config.ReplicationTask, send func(string), existingSnap string) (snapSuffix string, err error) {
+// existingSnap, if non-empty, is the "dataset@snap" to send (made by the
+// scheduler); otherwise a new snapshot is created. The incremental base is
+// the newest snapshot both sides hold (task.LastSnap is only a hint). When
+// the destination holds snapshots or data that would be lost, the run stops
+// with a *ReplicationConfirmError unless allowDestroy is set.
+// Returns the sent snapshot's suffix (after "@") for task.LastSnap.
+func RunReplication(task *config.ReplicationTask, send func(string), existingSnap string, allowDestroy bool) (snapSuffix string, err error) {
+	remoteUser := task.RemoteUser
+	if remoteUser == "" {
+		remoteUser = "root"
+	}
+	sshTarget := fmt.Sprintf("%s@%s", remoteUser, task.RemoteHost)
+
 	var fullSnapName string // dataset@snapname — used in zfs send
+	sendSnap := ""          // suffix when the snapshot already exists
 	if existingSnap != "" {
-		// Reuse the snapshot that was already created (e.g. by the scheduler).
 		fullSnapName = existingSnap
-		at := strings.LastIndex(fullSnapName, "@")
-		if at >= 0 {
-			snapSuffix = fullSnapName[at+1:]
-		} else {
-			snapSuffix = fullSnapName
+		snapSuffix = existingSnap
+		if at := strings.LastIndex(existingSnap, "@"); at >= 0 {
+			snapSuffix = existingSnap[at+1:]
 		}
-		send(fmt.Sprintf("Replicating existing snapshot: %s", fullSnapName))
+		sendSnap = snapSuffix
 	} else {
 		snapSuffix = fmt.Sprintf("zfsnas-rep-%s-%s", task.ID[:8], time.Now().UTC().Format("20060102T150405Z"))
 		fullSnapName = task.SourceDataset + "@" + snapSuffix
+	}
 
-		// Create the snapshot.
+	// What the destination holds decides the base (#195) — before any
+	// snapshot is made, so a run stopped for confirmation leaves nothing.
+	plan, err := replPrepare(sshTarget, task.SourceDataset, task.RemoteDataset, sendSnap, task.LastSnap, task.Recursive, allowDestroy, send)
+	if err != nil {
+		return "", err
+	}
+	if plan.Mode == replUpToDate {
+		return snapSuffix, nil
+	}
+
+	if existingSnap != "" {
+		send(fmt.Sprintf("Replicating existing snapshot: %s", fullSnapName))
+	} else {
 		send(fmt.Sprintf("Creating snapshot: %s", fullSnapName))
 		snapArgs := []string{"snapshot"}
 		if task.Recursive {
@@ -63,7 +71,6 @@ func RunReplication(task *config.ReplicationTask, send func(string), existingSna
 		send("Encrypted dataset detected — using raw send (-w)")
 	}
 
-	// Build the zfs send command.
 	sendArgs := []string{"send"}
 	if task.Recursive {
 		sendArgs = append(sendArgs, "-R")
@@ -73,45 +80,14 @@ func RunReplication(task *config.ReplicationTask, send func(string), existingSna
 	} else if task.Compressed {
 		sendArgs = append(sendArgs, "-c")
 	}
-	fullSend := true // will stay true if no valid incremental base is found
-	if task.LastSnap != "" {
-		baseSnap := task.SourceDataset + "@" + task.LastSnap
-		if snapshotExists(baseSnap) {
-			sendArgs = append(sendArgs, "-I", baseSnap)
-			fullSend = false
-		} else {
-			// Base snapshot was pruned by retention; fall back to a full send.
-			// The caller will update LastSnap on success so next run is incremental again.
-			fmt.Printf("[replication] incremental base %s missing, falling back to full send\n", baseSnap)
-		}
+	if plan.Mode == replIncremental {
+		sendArgs = append(sendArgs, "-I", task.SourceDataset+"@"+plan.Base)
 	}
 	sendArgs = append(sendArgs, fullSnapName)
 
-	// Build the SSH zfs receive command.
-	remoteUser := task.RemoteUser
-	if remoteUser == "" {
-		remoteUser = "root"
-	}
-	receiveCmd := fmt.Sprintf("sudo zfs receive -F %s", task.RemoteDataset)
-	sshTarget := fmt.Sprintf("%s@%s", remoteUser, task.RemoteHost)
+	receiveCmd := fmt.Sprintf("sudo zfs receive -F %s", shellQuote(task.RemoteDataset))
 
-	// For a full send, destroy any snapshots left on the remote by a previously
-	// failed replication. Without this, zfs receive refuses to write a full stream
-	// onto a dataset that already has snapshots and the task can never recover.
-	if fullSend {
-		send("Full send: cleaning up remote snapshots before transfer…")
-		cleanCmd := fmt.Sprintf(
-			`sudo zfs list -H -t snapshot -r -o name %s 2>/dev/null | xargs -r sudo zfs destroy`,
-			task.RemoteDataset,
-		)
-		if out, cleanErr := exec.Command("ssh", append(replicationSSHOpts(), sshTarget, cleanCmd)...).CombinedOutput(); cleanErr != nil {
-			if msg := strings.TrimSpace(string(out)); msg != "" {
-				send("Warning: remote cleanup: " + msg)
-			}
-		}
-	}
-
-	send(fmt.Sprintf("sudo zfs send → ssh %s '%s'", sshTarget, receiveCmd))
+	send(fmt.Sprintf("sudo zfs %s → ssh %s %s", strings.Join(sendArgs, " "), sshTarget, receiveCmd))
 	send("─────────────────────────────────────────")
 
 	// Use two separate commands piped together via os.Pipe — no sh -c.

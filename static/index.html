@@ -2194,6 +2194,7 @@
             <button onclick="closeReplicationLog()" class="btn btn-ghost btn-sm" style="margin-left:auto;font-size:12px;">Close</button>
           </div>
           <pre id="replication-log-output" style="margin:0;padding:12px 14px;font-size:12px;font-family:monospace;color:var(--text-1);max-height:400px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;"></pre>
+          <div id="replication-log-actions" class="hidden" style="display:flex;gap:8px;align-items:center;padding:10px 14px;border-top:1px solid var(--border);"></div>
         </div>
       </div>
 
@@ -27951,7 +27952,10 @@ function renderSchedules(el, policies) {
         const repErr  = p.last_rep_error || '';
         // Short label: first line of error, max 40 chars.
         const shortErr = repErr ? (repErr.split('\n')[0].slice(0, 40) + (repErr.length > 40 ? '…' : '')) : '';
-        if (p.last_rep_status === 'error') {
+        if (p.last_rep_status === 'error' && p.last_rep_confirm) {
+          _schedReplConfirms[p.id + ':remote'] = p.last_rep_confirm;
+          repCell = `<td><button class="btn btn-ghost btn-sm sess-tip" style="color:var(--accent-warn);font-size:13px;padding:2px 6px;" data-tip="${esc(p.last_rep_confirm.message || '')}" data-tip-wide="1" onclick="_schedReplConfirm('${esc(p.id)}','remote')"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> Confirm…</button></td>`;
+        } else if (p.last_rep_status === 'error') {
           repCell = `<td><span class="sess-tip" style="color:var(--accent-danger);font-size:13px;" data-tip="${logTip}" data-tip-wide="1"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg> Error</span></td>`;
         } else if (p.last_rep_status === 'ok') {
           repCell = `<td><span class="sess-tip" style="color:var(--accent-3);font-size:13px;" data-tip="${logTip}" data-tip-wide="1"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M20 6 9 17l-5-5"/></svg> OK</span></td>`;
@@ -27967,7 +27971,10 @@ function renderSchedules(el, policies) {
         localRepCell = `<td style="color:var(--text-3);font-size:12px;">—</td>`;
       } else {
         const errTip = p.last_local_repl_error ? esc(p.last_local_repl_error) : 'No error details.';
-        if (p.last_local_repl_status === 'error') {
+        if (p.last_local_repl_status === 'error' && p.last_local_repl_confirm) {
+          _schedReplConfirms[p.id + ':local'] = p.last_local_repl_confirm;
+          localRepCell = `<td><button class="btn btn-ghost btn-sm sess-tip" style="color:var(--accent-warn);font-size:13px;padding:2px 6px;" data-tip="${esc(p.last_local_repl_confirm.message || '')}" data-tip-wide="1" onclick="_schedReplConfirm('${esc(p.id)}','local')"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> Confirm…</button></td>`;
+        } else if (p.last_local_repl_status === 'error') {
           localRepCell = `<td><span class="sess-tip" style="color:var(--accent-danger);font-size:13px;" data-tip="${errTip}" data-tip-wide="1"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg> Error</span></td>`;
         } else if (p.last_local_repl_status === 'ok') {
           const snapTip = p.last_local_repl_snap ? esc('Last snap: ' + p.last_local_repl_snap) : 'Local replication OK';
@@ -28434,8 +28441,41 @@ async function submitSchedule(e) {
   loadSchedules();
 }
 
-async function runScheduleNow(id) {
-  const resp = await fetch(`/api/snapshot-schedules/${id}/run-now`, { method: 'POST' });
+// A replication stopped before deleting anything on its destination (#195):
+// show what would go and run again only once the user confirms.
+function _replConfirmDialog(c, onConfirm) {
+  const names = (c.destroy || []);
+  const shown = names.slice(0, 20).map(n => `<li style="font-family:monospace;font-size:12px;">${esc(c.dest)}@${esc(n)}</li>`).join('');
+  const more = names.length > 20 ? `<li class="text-3" style="font-size:12px;">and ${names.length - 20} more</li>` : '';
+  const list = names.length ? `<ul style="margin:8px 0 0 18px;padding:0;max-height:200px;overflow-y:auto;">${shown}${more}</ul>` : '';
+  let title, lead, btn;
+  if (c.kind === 'diverged') {
+    title = 'Delete newer destination snapshots?';
+    lead = `<strong>${esc(c.dest)}</strong> has ${names.length} snapshot${names.length === 1 ? '' : 's'} newer than the last one both sides share (<code>@${esc(c.base)}</code>). They are not on the source and will be <strong>permanently deleted</strong>, then replication continues from <code>@${esc(c.base)}</code>.`;
+    btn = 'Delete and continue';
+  } else if (c.kind === 'not-empty') {
+    title = 'Replace the destination contents?';
+    lead = `<strong>${esc(c.dest)}</strong> already holds data (${fmtBytes(c.used || 0)}) but no snapshot in common with the source. Its contents will be <strong>replaced</strong> by a full copy of the source.`;
+    btn = 'Replace and send everything';
+  } else {
+    title = 'Reset the destination?';
+    lead = `<strong>${esc(c.dest)}</strong> has ${names.length} snapshot${names.length === 1 ? '' : 's'} but none in common with the source, so it cannot continue incrementally. All of its snapshots (and its children's) will be <strong>permanently deleted</strong> and the source sent again in full.`;
+    btn = 'Delete and send everything';
+  }
+  showConfirm({ title, danger: true, confirmText: btn,
+    body: `<div>${lead}</div>${list}<div class="text-3" style="font-size:12px;margin-top:10px;">Nothing has been deleted yet.</div>`,
+    onConfirm });
+}
+
+const _schedReplConfirms = {};
+function _schedReplConfirm(id, target) {
+  const c = _schedReplConfirms[id + ':' + target];
+  if (c) _replConfirmDialog(c, () => runScheduleNow(id, target));
+}
+
+async function runScheduleNow(id, confirmTarget) {
+  const q = confirmTarget ? `?confirm=${encodeURIComponent(confirmTarget)}` : '';
+  const resp = await fetch(`/api/snapshot-schedules/${id}/run-now${q}`, { method: 'POST' });
   const data = await resp.json();
   if (!resp.ok) { showToast(data.error || 'Run failed.', 'error'); return; }
   loadSchedules();
@@ -40754,10 +40794,13 @@ function closeReplicationLog() {
   document.getElementById('replication-log-output').textContent = '';
 }
 
-function runReplicationTask(id, name) {
+function runReplicationTask(id, name, confirmed) {
   const panel  = document.getElementById('replication-log-panel');
   const output = document.getElementById('replication-log-output');
   const title  = document.getElementById('replication-log-title');
+  const actions = document.getElementById('replication-log-actions');
+  actions.classList.add('hidden');
+  actions.innerHTML = '';
   if (_repWS) { try { _repWS.close(); } catch(e) {} _repWS = null; }
   title.textContent = 'Running: ' + name;
   output.textContent = '';
@@ -40765,7 +40808,7 @@ function runReplicationTask(id, name) {
   panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  _repWS = new WebSocket(proto + '//' + location.host + '/ws/replication/' + id + '/run');
+  _repWS = new WebSocket(proto + '//' + location.host + '/ws/replication/' + id + '/run' + (confirmed ? '?confirm=1' : ''));
   _repWS.onmessage = e => {
     const msg = JSON.parse(e.data);
     if (msg.line) { output.textContent += msg.line + '\n'; output.scrollTop = output.scrollHeight; }
@@ -40774,6 +40817,14 @@ function runReplicationTask(id, name) {
       loadReplicationPage();
       if (!msg.success) output.textContent += 'Failed: ' + msg.message + '\n';
       else output.textContent += '\nDone.\n';
+      // Stopped before deleting anything on the destination (#195).
+      if (msg.confirm) {
+        actions.innerHTML = `<span class="text-3" style="font-size:12px;">Nothing was deleted on the destination.</span>
+          <button class="btn btn-danger btn-sm" style="margin-left:auto;">Review and confirm…</button>`;
+        actions.querySelector('button').onclick = () =>
+          _replConfirmDialog(msg.confirm, () => runReplicationTask(id, name, true));
+        actions.classList.remove('hidden');
+      }
       output.scrollTop = output.scrollHeight;
     }
   };

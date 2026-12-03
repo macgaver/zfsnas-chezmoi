@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -196,13 +197,20 @@ func HandleRunReplicationTask(w http.ResponseWriter, r *http.Request) {
 			"line": line,
 		}))
 	}
-	done := func(success bool, msg string) {
-		conn.WriteMessage(websocket.TextMessage, mustJSON(map[string]interface{}{
+	done := func(success bool, msg string, confirm ...*system.ReplicationConfirmError) {
+		m := map[string]interface{}{
 			"done":    true,
 			"success": success,
 			"message": msg,
-		}))
+		}
+		if len(confirm) > 0 && confirm[0] != nil {
+			m["confirm"] = confirm[0]
+		}
+		conn.WriteMessage(websocket.TextMessage, mustJSON(m))
 	}
+	// ?confirm=1: the user confirmed what the run deletes on the
+	// destination (#195).
+	allowDestroy := r.URL.Query().Get("confirm") == "1"
 
 	cfg, err := config.LoadAppConfig()
 	if err != nil {
@@ -225,7 +233,7 @@ func HandleRunReplicationTask(w http.ResponseWriter, r *http.Request) {
 
 	send(fmt.Sprintf("Starting replication: %s → %s@%s:%s", task.SourceDataset, task.RemoteUser, task.RemoteHost, task.RemoteDataset))
 
-	newSnap, runErr := system.RunReplication(task, send, "")
+	newSnap, runErr := system.RunReplication(task, send, "", allowDestroy)
 
 	send("─────────────────────────────────────────")
 
@@ -245,7 +253,9 @@ func HandleRunReplicationTask(w http.ResponseWriter, r *http.Request) {
 			Details: runErr.Error(),
 		})
 		config.SaveAppConfig(cfg)
-		done(false, runErr.Error())
+		var c *system.ReplicationConfirmError
+		errors.As(runErr, &c)
+		done(false, runErr.Error(), c)
 		return
 	}
 

@@ -16,7 +16,7 @@ import (
 // destDataset is the local destination (e.g. "backup/data").
 // lastSnap is the suffix of the last successful local replication snapshot (enables incremental sends).
 // Returns the snapshot suffix on success so the caller can store it as LastLocalReplSnap.
-func RunLocalReplication(sourceDataset, fullSnapName, destDataset, lastSnap string, recursive, compressed bool, send func(string)) (snapSuffix string, err error) {
+func RunLocalReplication(sourceDataset, fullSnapName, destDataset, lastSnap string, recursive, compressed, allowDestroy bool, send func(string)) (snapSuffix string, err error) {
 	at := strings.LastIndex(fullSnapName, "@")
 	if at < 0 {
 		return "", fmt.Errorf("invalid snapshot name (missing @): %s", fullSnapName)
@@ -24,6 +24,16 @@ func RunLocalReplication(sourceDataset, fullSnapName, destDataset, lastSnap stri
 	snapSuffix = fullSnapName[at+1:]
 
 	send(fmt.Sprintf("Local replication: %s → %s", fullSnapName, destDataset))
+
+	// The base is the newest snapshot both sides hold (#195); nothing on
+	// the destination is deleted without confirmation.
+	plan, err := replPrepare("", sourceDataset, destDataset, snapSuffix, lastSnap, recursive, allowDestroy, send)
+	if err != nil {
+		return "", err
+	}
+	if plan.Mode == replUpToDate {
+		return snapSuffix, nil
+	}
 
 	// Detect encryption so we can send raw (-w); raw mode makes -c redundant.
 	rawSend := datasetIsEncrypted(sourceDataset)
@@ -41,8 +51,8 @@ func RunLocalReplication(sourceDataset, fullSnapName, destDataset, lastSnap stri
 	} else if compressed {
 		sendArgs = append(sendArgs, "-c")
 	}
-	if lastSnap != "" {
-		sendArgs = append(sendArgs, "-I", sourceDataset+"@"+lastSnap)
+	if plan.Mode == replIncremental {
+		sendArgs = append(sendArgs, "-I", sourceDataset+"@"+plan.Base)
 	}
 	sendArgs = append(sendArgs, fullSnapName)
 

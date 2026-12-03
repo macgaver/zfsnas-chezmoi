@@ -53,6 +53,25 @@ type Policy struct {
 	LastLocalReplStatus string `json:"last_local_repl_status,omitempty"` // "ok" | "error" | ""
 	LastLocalReplError  string `json:"last_local_repl_error,omitempty"`
 	LastLocalReplSnap   string `json:"last_local_repl_snap,omitempty"`
+
+	// Set when the last replication stopped before deleting anything on its
+	// destination (#195); the UI asks the user to confirm.
+	LastRepConfirm       *ReplConfirm `json:"last_rep_confirm,omitempty"`
+	LastLocalReplConfirm *ReplConfirm `json:"last_local_repl_confirm,omitempty"`
+
+	// AllowDestroy is never saved: "Run now" sets it once the user has
+	// confirmed ("remote" or "local").
+	AllowDestroy string `json:"-"`
+}
+
+// ReplConfirm describes what a replication would delete on its destination.
+type ReplConfirm struct {
+	Kind    string   `json:"kind"`
+	Dest    string   `json:"dest"`
+	Base    string   `json:"base,omitempty"`
+	Destroy []string `json:"destroy,omitempty"`
+	Used    int64    `json:"used,omitempty"`
+	Message string   `json:"message"`
 }
 
 var (
