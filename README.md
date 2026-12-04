@@ -14,11 +14,8 @@
 </p>
 
 <p align="center">
-  <a href="https://youtu.be/usFcZ15AyOs?si=U-neyJLCjkAfNHMc">▶ Full end-to-end demo (v5)</a> &nbsp;·&nbsp;
-  <a href="https://youtu.be/UjaSBK0vWkk">▶ Interlink &amp; new features (v6.3)</a>
+  <a href="https://www.youtube.com/@ZNAS-CHEZMOI/videos"><img src="assets/znas-youtube.png" alt="Watch all ZNAS videos on YouTube (youtube.com/@ZNAS-CHEZMOI)" width="900"/></a>
 </p>
-
-![Demo](assets/zfsnas-v6-3-26-demo.gif)
 
 ---
 

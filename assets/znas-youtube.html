@@ -1,0 +1,93 @@
+<!doctype html>
+<!--
+  Source of assets/znas-youtube.png, the YouTube banner at the top of README.md.
+  To regenerate: open this file in a Chromium-based browser, wait for the fonts,
+  and take a screenshot of the #banner element at 1280x400 with a device scale
+  factor of 2 and a transparent background (2560x800 PNG). With Playwright:
+    page.set_viewport_size({"width": 1280, "height": 400})  # device_scale_factor=2
+    page.goto("file:///.../assets/znas-youtube.html", wait_until="networkidle")
+    page.locator("#banner").screenshot(path="assets/znas-youtube.png", omit_background=True)
+-->
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;800;900&family=JetBrains+Mono:wght@600&display=block" rel="stylesheet">
+<style>
+  html, body { margin: 0; background: transparent; }
+  .b {
+    width: 1280px; height: 400px; box-sizing: border-box; position: relative; overflow: hidden;
+    border-radius: 28px; font-family: Inter, sans-serif; color: #e8f4ff;
+    background:
+      radial-gradient(600px 380px at 8% 20%, rgba(0,234,255,.22), transparent 70%),
+      radial-gradient(700px 420px at 100% 100%, rgba(138,44,255,.30), transparent 70%),
+      linear-gradient(135deg, #070b16 0%, #0b1020 55%, #120a24 100%);
+    border: 2px solid transparent;
+  }
+  .b::before { /* gradient frame */
+    content: ""; position: absolute; inset: 0; border-radius: 28px; padding: 2px;
+    background: linear-gradient(120deg, #00eaff, #8a2cff);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude;
+  }
+  .grid { position: absolute; inset: 0; opacity: .10;
+    background-image: linear-gradient(#00eaff 1px, transparent 1px), linear-gradient(90deg, #00eaff 1px, transparent 1px);
+    background-size: 40px 40px;
+    -webkit-mask: radial-gradient(500px 340px at 22% 50%, #000, transparent 75%);
+  }
+  /* the "screen" with the play button */
+  .screen {
+    position: absolute; left: 64px; top: 64px; width: 420px; height: 272px; border-radius: 22px;
+    background: linear-gradient(160deg, rgba(0,234,255,.10), rgba(138,44,255,.14));
+    border: 2px solid rgba(0,234,255,.55);
+    box-shadow: 0 0 30px rgba(0,234,255,.35), inset 0 0 40px rgba(138,44,255,.25);
+  }
+  .screen .bar { position: absolute; left: 22px; right: 22px; bottom: 22px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.14); }
+  .screen .bar i { display: block; width: 38%; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #00eaff, #8a2cff); box-shadow: 0 0 10px #00eaff; }
+  .screen .bar b { position: absolute; left: 38%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; box-shadow: 0 0 12px #00eaff; }
+  .screen .dots { position: absolute; left: 22px; top: 18px; display: flex; gap: 8px; }
+  .screen .dots span { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.22); }
+  .play {
+    position: absolute; left: 50%; top: 46%; width: 132px; height: 132px; margin: -66px 0 0 -66px; border-radius: 50%;
+    background: linear-gradient(135deg, #00eaff, #8a2cff);
+    box-shadow: 0 0 0 10px rgba(0,234,255,.12), 0 0 0 22px rgba(138,44,255,.08), 0 0 50px rgba(0,234,255,.6);
+  }
+  .play::after { content: ""; position: absolute; left: 52px; top: 38px;
+    border-left: 46px solid #fff; border-top: 28px solid transparent; border-bottom: 28px solid transparent;
+    filter: drop-shadow(0 0 6px rgba(255,255,255,.6)); }
+  /* text side */
+  .t { position: absolute; left: 540px; right: 56px; top: 58px; }
+  .kicker { font: 600 18px/1 "JetBrains Mono", monospace; letter-spacing: .18em; text-transform: uppercase; color: #00eaff; text-shadow: 0 0 12px rgba(0,234,255,.6); }
+  h1 { margin: 16px 0 0; font-weight: 900; font-size: 60px; line-height: 1.02; letter-spacing: -.02em; }
+  h1 span { background: linear-gradient(90deg, #00eaff, #b07cff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  p { margin: 14px 0 0; font-weight: 500; font-size: 21px; line-height: 1.4; color: #b9c6dc; }
+  .chips { margin-top: 22px; flex-wrap: nowrap; display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips span { font-weight: 600; font-size: 14px; padding: 6px 12px; border-radius: 999px; color: #dbe8ff;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(0,234,255,.35); }
+  .chips span:nth-child(even) { border-color: rgba(138,44,255,.55); }
+  .cta { position: absolute; left: 540px; bottom: 44px; display: flex; align-items: center; gap: 16px; }
+  .btn { display: flex; align-items: center; gap: 12px; padding: 13px 24px 13px 18px; border-radius: 14px;
+    font-weight: 800; font-size: 21px; color: #fff; background: #ff0033; box-shadow: 0 6px 24px rgba(255,0,51,.35); }
+  .btn svg { width: 34px; height: 24px; }
+  .handle { font: 600 21px/1 "JetBrains Mono", monospace; color: #e8f4ff; }
+  .handle em { font-style: normal; color: #8f9bb3; }
+</style></head>
+<body>
+<div class="b" id="banner">
+  <div class="grid"></div>
+  <div class="screen">
+    <div class="dots"><span></span><span></span><span></span></div>
+    <div class="play"></div>
+    <div class="bar"><i></i><b></b></div>
+  </div>
+  <div class="t">
+    <div class="kicker">ZNAS on YouTube</div>
+    <h1>See it in <span>action</span></h1>
+    <p>Full demos, feature tours and how-tos for every part of ZNAS.</p>
+    <div class="chips">
+      <span>Storage</span><span>File shares</span><span>VMs &amp; containers</span><span>Firewall &amp; VPN</span><span>USB appliance</span>
+    </div>
+  </div>
+  <div class="cta">
+    <div class="btn"><svg viewBox="0 0 34 24"><rect width="34" height="24" rx="6" fill="#fff"/><path d="M13.5 6.5v11l9.5-5.5z" fill="#ff0033"/></svg>Watch all videos</div>
+    <div class="handle"><em>youtube.com/</em>@ZNAS-CHEZMOI</div>
+  </div>
+</div>
+</body></html>
