@@ -709,7 +709,7 @@ func ImportProxmoxVM(ctx context.Context, conn ProxmoxSSHConn, vm ProxmoxVM, req
 		}
 		vmName = fmt.Sprintf("%s-%d", baseName, attempt)
 	}
-	log(fmt.Sprintf("Importing VM %d ('%s') as LXD VM '%s'", vm.VMID, vm.Name, vmName))
+	log(fmt.Sprintf("Importing VM %d ('%s') as Virtualization(Incus) VM '%s'", vm.VMID, vm.Name, vmName))
 	if vm.Status == "running" {
 		log("  ⚠ VM is running — disk snapshot is live and may be inconsistent.")
 	}
@@ -723,7 +723,7 @@ func ImportProxmoxVM(ctx context.Context, conn ProxmoxSSHConn, vm ProxmoxVM, req
 	// Importing into any other datastore then failed on the very next step.
 	// `--storage` attaches the root disk to the INSTANCE (not the shared
 	// profile), so it also survives the `profile remove` below.
-	log(fmt.Sprintf("Creating LXD VM '%s' (vCPU=%d, RAM=%d MB)...", vmName, vm.CPU, vm.MemoryMB))
+	log(fmt.Sprintf("Creating Virtualization(Incus) VM '%s' (vCPU=%d, RAM=%d MB)...", vmName, vm.CPU, vm.MemoryMB))
 	rootSize := ""
 	if len(vm.Disks) > 0 {
 		rootSize = proxmoxSizeToLXD(vm.Disks[0].SizeStr)
@@ -816,9 +816,9 @@ func ImportProxmoxVM(ctx context.Context, conn ProxmoxSSHConn, vm ProxmoxVM, req
 	poolSource := getLXDPoolSource(req.StoragePool)
 	if poolSource == "" {
 		rollback()
-		return fmt.Errorf("cannot determine ZFS source dataset for LXD pool '%s'", req.StoragePool)
+		return fmt.Errorf("cannot determine ZFS source dataset for Virtualization(Incus) pool '%s'", req.StoragePool)
 	}
-	log(fmt.Sprintf("  LXD pool '%s' backed by ZFS dataset '%s'", req.StoragePool, poolSource))
+	log(fmt.Sprintf("  Virtualization(Incus) pool '%s' backed by ZFS dataset '%s'", req.StoragePool, poolSource))
 
 	for i, disk := range vm.Disks {
 		lxdSize := proxmoxSizeToLXD(disk.SizeStr)
@@ -1119,7 +1119,7 @@ fi`, disk.StorageVol)
 		}
 	}
 
-	log(fmt.Sprintf("✓ VM %d ('%s') imported successfully as LXD VM '%s'.", vm.VMID, vm.Name, vmName))
+	log(fmt.Sprintf("✓ VM %d ('%s') imported successfully as Virtualization(Incus) VM '%s'.", vm.VMID, vm.Name, vmName))
 	return nil
 }
 

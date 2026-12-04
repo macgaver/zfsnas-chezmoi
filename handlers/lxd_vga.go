@@ -74,15 +74,15 @@ func startLXDVGAOp(name string) (opID, dataSecret, ctrlSecret string, err error)
 		} `json:"metadata"`
 	}
 	if err = json.Unmarshal(stdout.Bytes(), &resp); err != nil {
-		return "", "", "", fmt.Errorf("parse LXD response: %w", err)
+		return "", "", "", fmt.Errorf("parse Virtualization(Incus) response: %w", err)
 	}
 	opID = resp.ID
 	if opID == "" {
-		return "", "", "", fmt.Errorf("unexpected LXD response (no operation ID)")
+		return "", "", "", fmt.Errorf("unexpected Virtualization(Incus) response (no operation ID)")
 	}
 	dataSecret = resp.Metadata.FDs["0"]
 	if dataSecret == "" {
-		return "", "", "", fmt.Errorf("no SPICE secret in LXD response; is this a VM?")
+		return "", "", "", fmt.Errorf("no SPICE secret in Virtualization(Incus) response; is this a VM?")
 	}
 	ctrlSecret = resp.Metadata.FDs["control"]
 	return opID, dataSecret, ctrlSecret, nil
@@ -254,7 +254,7 @@ func HandleLXDVGAConsole(w http.ResponseWriter, r *http.Request) {
 	}
 	socketPath := lxdSocketPath()
 	if socketPath == "" {
-		http.Error(w, "LXD Unix socket not found", http.StatusInternalServerError)
+		http.Error(w, "Virtualization(Incus) Unix socket not found", http.StatusInternalServerError)
 		return
 	}
 	log.Printf("[vga] socket=%s name=%s", socketPath, name)
@@ -283,7 +283,7 @@ func HandleLXDVGAConsole(w http.ResponseWriter, r *http.Request) {
 		// cache so the next request starts a fresh op.
 		invalidateVGASession(name, sess)
 		releaseOnce()
-		http.Error(w, "connect to LXD: "+err.Error(), http.StatusBadGateway)
+		http.Error(w, "connect to Virtualization(Incus): "+err.Error(), http.StatusBadGateway)
 		return
 	}
 	log.Printf("[vga] LXD data WS connected (opID=%s)", sess.opID)

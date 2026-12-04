@@ -643,7 +643,7 @@ func LXDPushVM(ctx context.Context, req LXDPushVMRequest, job *pushinterlink.Job
 	// sync also handles the CLI-cert exchange the first time around.
 	if !remoteExists() {
 		if syncErr := LXDSyncInterlinkTrustForPeer(ls, ls.ID); syncErr != nil {
-			pushinterlink.Default.Finish(job.ID, fmt.Errorf("LXD peer trust not configured and auto-sync failed: %v", syncErr))
+			pushinterlink.Default.Finish(job.ID, fmt.Errorf("Virtualization(Incus) peer trust not configured and auto-sync failed: %v", syncErr))
 			return
 		}
 	}

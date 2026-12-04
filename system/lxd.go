@@ -8341,7 +8341,7 @@ func CreateLXDSnapshot(name, snapName string, stateful bool) error {
 		if avail, needed, err := lxdStateAvail(name); err == nil && avail < needed {
 			return fmt.Errorf(
 				"not enough space in VM state filesystem for stateful snapshot: %dMB available, ~%dMB needed (VM RAM). "+
-					"Stop the VM to allow LXD to release any leftover state files, then retry.",
+					"Stop the VM to allow Virtualization(Incus) to release any leftover state files, then retry.",
 				avail>>20, needed>>20)
 		}
 	}

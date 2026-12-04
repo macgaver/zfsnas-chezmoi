@@ -143,7 +143,7 @@ type LXDISOInfo struct {
 func LXDISODir(lxdPool string) (string, error) {
 	out, err := exec.Command("incus", "query", "/1.0/storage-pools/"+lxdPool).Output()
 	if err != nil {
-		return "", fmt.Errorf("query LXD pool %q: %w", lxdPool, err)
+		return "", fmt.Errorf("query Virtualization(Incus) pool %q: %w", lxdPool, err)
 	}
 	var sp struct {
 		Driver string            `json:"driver"`

@@ -701,7 +701,7 @@
           <a href="https://github.com/macgaver/zfsnas-chezmoi" target="_blank" rel="noopener" style="display:inline-block;line-height:0;">
             <img src="/static/logo.svg" alt="ZNAS" style="height:64px;width:204px;object-fit:contain;">
           </a>
-          <span id="logo-lxd-badge" title="Compute (LXD) available" onclick="switchSidebarMode('compute')" style="display:none;position:absolute;top:11px;left:142px;font-size:24px;font-weight:900;color:#fbbf24;line-height:1;cursor:pointer;text-shadow:0 0 8px #fbbf24,0 0 16px #f59e0b,0 0 2px #fff;">+</span>
+          <span id="logo-lxd-badge" title="Compute (Virtualization(Incus)) available" onclick="switchSidebarMode('compute')" style="display:none;position:absolute;top:11px;left:142px;font-size:24px;font-weight:900;color:#fbbf24;line-height:1;cursor:pointer;text-shadow:0 0 8px #fbbf24,0 0 16px #f59e0b,0 0 2px #fff;">+</span>
         </div>
         <div style="display:flex;align-items:center;gap:6px;padding-left:4px;padding-right:4px;margin-top:0;width:100%;white-space:nowrap;">
           <span style="display:inline-flex;align-items:center;white-space:nowrap;">
@@ -1215,7 +1215,7 @@
                 <div style="display:flex;align-items:center;gap:8px;">
                   <span id="dash-hw-mem" style="font-size:11px;color:var(--text-3);"></span>
                   <span id="dash-max-mem" style="font-size:11px;color:var(--text-3);"></span>
-                  <i class="info-tip tip-left" data-tip="Stacked RAM usage from /proc/meminfo, sampled every 5 min.&#10;&#10;App (blue): memory held by user processes&#10;ARC Cache (orange): ZFS adaptive read cache in RAM&#10;Cache (purple): Linux page cache + buffers — re-usable; reclaimed on demand.&#10;&#10;VMs (green) and Containers (cyan) bands appear only when LXD is enabled."></i>
+                  <i class="info-tip tip-left" data-tip="Stacked RAM usage from /proc/meminfo, sampled every 5 min.&#10;&#10;App (blue): memory held by user processes&#10;ARC Cache (orange): ZFS adaptive read cache in RAM&#10;Cache (purple): Linux page cache + buffers — re-usable; reclaimed on demand.&#10;&#10;VMs (green) and Containers (cyan) bands appear only when VMs &amp; Containers is enabled."></i>
                 </div>
               </div>
               <div style="position:relative;height:140px;">
@@ -1651,7 +1651,6 @@
             <div id="optfeat-minio-row" style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);">
               <div style="flex:1;">
                 <span style="color:var(--text-1);font-size:14px;font-weight:500;">S3-compatible object storage server</span>
-                <span title="New in ZNAS 6.10.17: RustFS replaces MinIO" style="font-size:10px;font-weight:700;background:#f5a623;color:#000;border-radius:4px;padding:1px 6px;letter-spacing:.04em;margin-left:6px;vertical-align:1px;">BETA</span>
                 <i class="info-tip" data-tip="Required for the S3 Object Server feature. Installs RustFS, an open-source (Apache-2.0) S3-compatible object server, from its official GitHub release. ZNAS checks the download against a SHA-256 checksum built into ZNAS before installing it.&#10;RustFS runs as a dedicated system user (rustfs) and keeps its data in a folder of the dataset you choose. Users, buckets and permissions are managed from the S3 page."></i>
                 <div style="font-size:12px;color:var(--text-3);margin-top:2px;">Package: rustfs (RustFS S3 server)</div>
               </div>
@@ -1712,7 +1711,7 @@
               <div style="flex:1;">
                 <span style="color:var(--text-1);font-size:14px;font-weight:500;">SDN — Routing &amp; Firewall</span>
                 <span style="font-size:10px;font-weight:700;background:#f5a623;color:#000;border-radius:4px;padding:1px 6px;letter-spacing:.04em;margin-left:6px;vertical-align:1px;">BETA</span>
-                <i class="info-tip" data-tip="Turns this server into your network's router and firewall: interfaces (ports, VLANs), visual firewall rules, and soon NAT, DHCP/DNS, WireGuard, intrusion detection and a traffic GeoMap.&#10;&#10;Every change is applied with a 30-second confirmation: if it cuts you off, the server goes back to the previous configuration by itself.&#10;&#10;Adds the Firewall mode to the sidebar. Requires ifupdown networking."></i>
+                <i class="info-tip" data-tip="SDN stands for Software-Defined Networking: the network is set up and run by software on this server instead of by a separate router box. Everything is configured from the portal and applied by Linux itself (nftables, ifupdown).&#10;&#10;Turns this server into your network's router and firewall: interfaces (ports, VLANs, PPPoE), visual firewall rules, NAT and port forwards, DHCP &amp; DNS, WireGuard VPN, intrusion detection (Suricata), traffic statistics and a GeoMap.&#10;&#10;Every change is applied with a 30-second confirmation: if it cuts you off, the server goes back to the previous configuration by itself.&#10;&#10;Adds the Firewall mode to the sidebar. Requires ifupdown networking."></i>
                 <div style="font-size:12px;color:var(--text-3);margin-top:2px;">Packages: nftables, ifupdown</div>
               </div>
               <span id="sdnfeat-status" style="font-size:13px;color:var(--text-3);">Checking…</span>
@@ -1724,8 +1723,8 @@
             <div id="optfeat-lxd-enable-row" style="display:none;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);">
               <div style="flex:1;">
                 <span style="color:var(--text-1);font-size:14px;font-weight:500;">VMs &amp; Containers Support</span>
-                <i class="info-tip" data-tip="Installs LXD (VMs &amp; Containers) and configures the system networking bridges. Requires a fresh Debian system using /etc/network/interfaces.&#10;&#10;Enables the Compute mode in ZNAS sidebar."></i>
-                <div style="font-size:12px;color:var(--text-3);margin-top:2px;">Packages: lxd, lxd-client, lxd-agent, qemu-system-x86, qemu-kvm, bridge-utils, dnsmasq-base</div>
+                <i class="info-tip" data-tip="Installs Incus (the open-source, community-maintained successor of LXD) with QEMU/KVM to run virtual machines and system containers, and configures the system networking bridges. Requires a fresh Debian system using /etc/network/interfaces.&#10;&#10;Enables the Compute mode in ZNAS sidebar."></i>
+                <div style="font-size:12px;color:var(--text-3);margin-top:2px;">Packages: incus, incus-client, incus-agent, qemu-system-x86, ovmf, swtpm, bridge-utils, dnsmasq-base</div>
               </div>
               <span id="prereq-lxd-enable-status" style="font-size:13px;color:var(--text-3);">Not installed</span>
               <label class="appliance-only optfeat-appl-check" data-status="prereq-lxd-enable-status" title="Built into the appliance image"><input type="checkbox" disabled> Enabled</label>
@@ -1738,6 +1737,7 @@
             <div id="optfeat-wp-row" style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);">
               <div style="flex:1;">
                 <span style="color:var(--text-1);font-size:14px;font-weight:500;">Web Proxy — web addresses &amp; certificates</span>
+                <span style="font-size:10px;font-weight:700;background:#f5a623;color:#000;border-radius:4px;padding:1px 6px;letter-spacing:.04em;margin-left:6px;vertical-align:1px;">BETA</span>
                 <i class="info-tip" data-tip="Gives the apps on this server real web addresses (photos.your-domain) with free HTTPS certificates renewed automatically, decides who may open each one (home network, the Internet, countries, logins), and reports who visited: place, provider and device.&#10;&#10;Runs nginx in a small isolated container. Adds Web Proxy to the Virtual Infra menu. Requires VMs &amp; Containers."></i>
                 <div style="font-size:12px;color:var(--text-3);margin-top:2px;">Runs in a container: nginx (Debian), nothing installed on this server</div>
               </div>
@@ -2631,7 +2631,7 @@
                     <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;">
                       <input type="checkbox" id="lxd-edit-swap-allow" checked> Allow this container to swap
                     </label>
-                    <div style="font-size:11px;color:var(--text-3);margin-top:4px;">LXD has no per-instance swap-size limit; this is a yes/no choice.</div>
+                    <div style="font-size:11px;color:var(--text-3);margin-top:4px;">Virtualization(Incus) has no per-instance swap-size limit; this is a yes/no choice.</div>
                   </div>
                 </div>
                 <!-- VM-only: Hugepages -->
@@ -2709,7 +2709,7 @@
                 <div style="margin-bottom:10px;">
                   <label id="lxd-edit-stateful-row" style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;">
                     <input type="checkbox" id="lxd-edit-stateful-snap" checked style="flex-shrink:0;" onchange="_editFirmwareChange()"> Stateful Snapshots
-                    <i class="info-tip" data-tip="Enables memory-capturing (stateful) snapshots — the VM state is frozen, RAM written to disk, and the VM resumes from the exact same point on restore.&#10;&#10;Requires migration.stateful=true in LXD config.&#10;&#10;Important: when enabled, extra disks can only be added from a shared storage pool. Disable this setting before adding disks on a non-shared pool, then re-enable it afterward.&#10;&#10;Incompatible with vTPM — disabling vTPM first is required.&#10;&#10;Can only be changed while the VM is stopped."></i>
+                    <i class="info-tip" data-tip="Enables memory-capturing (stateful) snapshots — the VM state is frozen, RAM written to disk, and the VM resumes from the exact same point on restore.&#10;&#10;Requires migration.stateful=true in Virtualization(Incus) config.&#10;&#10;Important: when enabled, extra disks can only be added from a shared storage pool. Disable this setting before adding disks on a non-shared pool, then re-enable it afterward.&#10;&#10;Incompatible with vTPM — disabling vTPM first is required.&#10;&#10;Can only be changed while the VM is stopped."></i>
                   </label>
                 </div>
                 <div style="margin-bottom:10px;">
@@ -3222,7 +3222,7 @@
                     </label>
                     <label id="lxd-vm-stateful-fw-row" style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;">
                       <input type="checkbox" id="lxd-vm-stateful-snap" checked style="flex-shrink:0;" onchange="_vmFirmwareChange()"> Stateful Snapshots
-                      <i class="info-tip" data-tip="Enables memory-capturing (stateful) snapshots — the VM state is frozen, RAM written to disk, and the VM resumes from the exact same point on restore.&#10;&#10;Requires migration.stateful=true in LXD config.&#10;&#10;Important: when enabled, extra disks can only be added from a shared storage pool. Disable this setting before adding disks on a non-shared pool, then re-enable it afterward.&#10;&#10;Incompatible with vTPM — disabling vTPM first is required."></i>
+                      <i class="info-tip" data-tip="Enables memory-capturing (stateful) snapshots — the VM state is frozen, RAM written to disk, and the VM resumes from the exact same point on restore.&#10;&#10;Requires migration.stateful=true in Virtualization(Incus) config.&#10;&#10;Important: when enabled, extra disks can only be added from a shared storage pool. Disable this setting before adding disks on a non-shared pool, then re-enable it afterward.&#10;&#10;Incompatible with vTPM — disabling vTPM first is required."></i>
                     </label>
                     <label id="lxd-vm-disable-vga-row" style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;">
                       <input type="checkbox" id="lxd-vm-disable-vga"> Disable virtual VGA adapter
@@ -3643,7 +3643,7 @@
                       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;">
                         <input type="checkbox" id="lxd-ct-swap-allow" checked> Allow this container to swap
                       </label>
-                      <div style="font-size:11px;color:var(--text-3);margin-top:4px;">LXD has no per-instance swap-size limit; this is a yes/no choice.</div>
+                      <div style="font-size:11px;color:var(--text-3);margin-top:4px;">Virtualization(Incus) has no per-instance swap-size limit; this is a yes/no choice.</div>
                     </div>
                   </div>
                 </div>
@@ -5142,7 +5142,7 @@
           <div style="padding:0 24px 20px;">
             <div style="background:rgba(248,81,73,0.08);border:1px solid rgba(248,81,73,0.25);border-radius:8px;padding:14px 16px;margin-bottom:16px;">
               <div style="font-weight:600;color:var(--danger);margin-bottom:4px;"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> This action cannot be undone</div>
-              <div style="color:var(--text-2);font-size:13px;">Datastore <strong id="del-datastore-name" style="font-family:monospace;"></strong> will be removed from LXD. The underlying ZFS pool will not be deleted.</div>
+              <div style="color:var(--text-2);font-size:13px;">Datastore <strong id="del-datastore-name" style="font-family:monospace;"></strong> will be removed from Virtualization(Incus). The underlying ZFS pool will not be deleted.</div>
             </div>
           </div>
           <div class="modal-footer">
@@ -5380,11 +5380,11 @@
             <div id="ci-term-menu" class="hidden" style="position:absolute;right:0;top:110%;background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.3);min-width:170px;z-index:200;overflow:hidden;">
               <button id="ci-vga-btn" onclick="ciVGAConsole()" style="display:block;width:100%;text-align:left;padding:9px 16px;background:none;border:none;cursor:pointer;font-size:13px;color:var(--text-1);">VGA Console</button>
               <hr id="ci-vga-sep" class="menu-sep">
-              <button onclick="ciTerminalBottom()" style="display:block;width:100%;text-align:left;padding:9px 16px;background:none;border:none;cursor:pointer;font-size:13px;color:var(--text-1);">LXD Bottom Terminal</button>
-              <button onclick="ciTerminalNewTab()" style="display:block;width:100%;text-align:left;padding:9px 16px;background:none;border:none;cursor:pointer;font-size:13px;color:var(--text-1);">LXD Tab Terminal</button>
-              <button onclick="ciTerminalNewWindow()" style="display:block;width:100%;text-align:left;padding:9px 16px;background:none;border:none;cursor:pointer;font-size:13px;color:var(--text-1);">LXD Window Terminal</button>
+              <button onclick="ciTerminalBottom()" style="display:block;width:100%;text-align:left;padding:9px 16px;background:none;border:none;cursor:pointer;font-size:13px;color:var(--text-1);">Virtualization(Incus) Bottom Terminal</button>
+              <button onclick="ciTerminalNewTab()" style="display:block;width:100%;text-align:left;padding:9px 16px;background:none;border:none;cursor:pointer;font-size:13px;color:var(--text-1);">Virtualization(Incus) Tab Terminal</button>
+              <button onclick="ciTerminalNewWindow()" style="display:block;width:100%;text-align:left;padding:9px 16px;background:none;border:none;cursor:pointer;font-size:13px;color:var(--text-1);">Virtualization(Incus) Window Terminal</button>
               <hr class="menu-sep">
-              <label onclick="event.stopPropagation()" style="display:flex;align-items:center;gap:8px;padding:7px 12px 9px 16px;font-size:12px;color:var(--text-3);cursor:default;" title="Account the LXD terminals log in as, remembered for this instance">
+              <label onclick="event.stopPropagation()" style="display:flex;align-items:center;gap:8px;padding:7px 12px 9px 16px;font-size:12px;color:var(--text-3);cursor:default;" title="Account the Virtualization(Incus) terminals log in as, remembered for this instance">
                 User
                 <input id="ci-term-user" type="text" value="root" maxlength="32" spellcheck="false" autocomplete="off" autocapitalize="off"
                   onkeydown="if(event.key==='Enter'){event.preventDefault();ciTerminalBottom();}else if(event.key==='Escape'){_ciCloseTermMenu();}"
@@ -5606,7 +5606,7 @@
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:10px;flex-wrap:wrap;">
             <div style="display:flex;align-items:center;gap:8px;">
               <span style="font-size:14px;font-weight:700;color:var(--text);">History</span>
-              <i class="info-tip" data-tip="Charts below are populated from the LXD Prometheus endpoint, scraped every 5 minutes. Data accumulates over time; a brand-new instance will show the empty state until the first scrape lands."></i>
+              <i class="info-tip" data-tip="Charts below are populated from the Virtualization(Incus) Prometheus endpoint, scraped every 5 minutes. Data accumulates over time; a brand-new instance will show the empty state until the first scrape lands."></i>
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <button id="ci-mon-reset-zoom-btn" onclick="_ciMonResetZoom()" class="hidden"
@@ -5691,7 +5691,7 @@
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:10px;">
             <div style="display:flex;align-items:center;gap:8px;">
               <span style="font-size:14px;font-weight:700;color:var(--text);">Boot output</span>
-              <i class="info-tip" data-tip="Boot/console output captured by LXD since this container was last started — equivalent to /var/log/lxd/<name>/console.log on the host. Refresh to pull the current contents."></i>
+              <i class="info-tip" data-tip="Boot/console output captured by Virtualization(Incus) since this container was last started — equivalent to /var/log/lxd/<name>/console.log on the host. Refresh to pull the current contents."></i>
             </div>
             <div style="display:flex;gap:8px;">
               <button class="btn btn-sm" onclick="_ciLoadConsole()" style="font-size:12px;padding:4px 12px;"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M3 12a9 9 0 0 0 9 9c2.52 0 4.93-1 6.74-2.74L21 16"/><path d="M21 21v-5h-5"/></svg> Refresh</button>
@@ -7087,10 +7087,10 @@ Select the Console tab to load.</pre>
               <div>
                 <div style="font-size:13px;font-weight:600;">
                   Enable VM and Container Capacity &amp; Performance metrics
-                  <i class="info-tip tip-down" data-tip="Toggling this on runs &quot;lxc config set core.metrics_address 127.0.0.1:9101&quot; so LXD exports Prometheus-format metrics on loopback, and starts a portal scraper. Toggling it off unsets the key — both the LXD listener and the scraper stop, but the historical RRD on disk is kept so re-enabling shows past data."></i>
+                  <i class="info-tip tip-down" data-tip="Toggling this on runs &quot;lxc config set core.metrics_address 127.0.0.1:9101&quot; so Virtualization(Incus) exports Prometheus-format metrics on loopback, and starts a portal scraper. Toggling it off unsets the key — both the Virtualization(Incus) listener and the scraper stop, but the historical RRD on disk is kept so re-enabling shows past data."></i>
                 </div>
                 <div style="font-size:12px;color:var(--text-3);margin-top:4px;line-height:1.55;">
-                  Turns on LXD's built-in Prometheus endpoint, bound to <code>127.0.0.1:9101</code> (loopback only — never exposed off-host, no auth tokens to manage). The portal scrapes it every 5 minutes and keeps 5 years of history (5-min for 1 week, 30-min for 1 month, daily after that). When ON, a Monitor tab appears on every running VM and Container with a live 3-second realtime row and long-term history charts (CPU, memory, network, disk I/O) sourced from that endpoint. No extra Prometheus server is installed — LXD provides the metrics, the portal is the only consumer.
+                  Turns on Virtualization(Incus)'s built-in Prometheus endpoint, bound to <code>127.0.0.1:9101</code> (loopback only — never exposed off-host, no auth tokens to manage). The portal scrapes it every 5 minutes and keeps 5 years of history (5-min for 1 week, 30-min for 1 month, daily after that). When ON, a Monitor tab appears on every running VM and Container with a live 3-second realtime row and long-term history charts (CPU, memory, network, disk I/O) sourced from that endpoint. No extra Prometheus server is installed — Virtualization(Incus) provides the metrics, the portal is the only consumer.
                 </div>
               </div>
             </label>
@@ -7108,13 +7108,13 @@ Select the Console tab to load.</pre>
             <h3 style="margin-bottom:14px;">Listener / API</h3>
             <div class="form-group">
               <label>Listener address (<code>core.https_address</code>)
-                <i class="info-tip" data-tip="Address LXD listens on for the cluster/REST API. Default :8443. Leave blank to disable remote access (unix socket only)."></i>
+                <i class="info-tip" data-tip="Address Virtualization(Incus) listens on for the cluster/REST API. Default :8443. Leave blank to disable remote access (unix socket only)."></i>
               </label>
               <input type="text" id="virt-https-addr" placeholder=":8443" style="max-width:260px;">
             </div>
             <div class="form-group">
               <label>Shutdown timeout, seconds (<code>core.shutdown_timeout</code>)
-                <i class="info-tip" data-tip="Seconds LXD waits for instances to stop cleanly before forcing them down at host shutdown. Higher = safer for slow-booting workloads, but lengthens reboot time."></i>
+                <i class="info-tip" data-tip="Seconds Virtualization(Incus) waits for instances to stop cleanly before forcing them down at host shutdown. Higher = safer for slow-booting workloads, but lengthens reboot time."></i>
               </label>
               <input type="number" id="virt-shutdown-timeout" min="0" placeholder="60" style="max-width:160px;">
             </div>
@@ -7129,13 +7129,13 @@ Select the Console tab to load.</pre>
             <h3 style="margin-bottom:14px;">Image management</h3>
             <div class="form-group">
               <label>Auto-update interval, hours (0 = disabled)
-                <i class="info-tip" data-tip="How often LXD checks remote image servers for newer versions of cached images. Default 6h. Set to 0 to never auto-update — useful for air-gapped servers and to keep instance reproducibility."></i>
+                <i class="info-tip" data-tip="How often Virtualization(Incus) checks remote image servers for newer versions of cached images. Default 6h. Set to 0 to never auto-update — useful for air-gapped servers and to keep instance reproducibility."></i>
               </label>
               <input type="number" id="virt-auto-update-interval" min="0" placeholder="6" style="max-width:160px;">
             </div>
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;margin-bottom:10px;">
               <input type="checkbox" id="virt-auto-update-cached"> Auto-update cached images
-              <i class="info-tip" data-tip="When ON, only images explicitly marked as auto-update get refreshed. When OFF, every cached image is checked. Most setups want OFF (the LXD default)."></i>
+              <i class="info-tip" data-tip="When ON, only images explicitly marked as auto-update get refreshed. When OFF, every cached image is checked. Most setups want OFF (the Virtualization(Incus) default)."></i>
             </label>
             <div class="form-group">
               <label>Remote cache expiry, days
@@ -7145,10 +7145,10 @@ Select the Console tab to load.</pre>
             </div>
             <div class="form-group">
               <label>Compression algorithm
-                <i class="info-tip" data-tip="Compression used when LXD exports images locally. zstd is the best speed/size trade-off on modern hardware; gzip is universally compatible; none is fastest but takes the most disk."></i>
+                <i class="info-tip" data-tip="Compression used when Virtualization(Incus) exports images locally. zstd is the best speed/size trade-off on modern hardware; gzip is universally compatible; none is fastest but takes the most disk."></i>
               </label>
               <select id="virt-compression-algo" style="max-width:200px;">
-                <option value="">(LXD default)</option>
+                <option value="">(Virtualization(Incus) default)</option>
                 <option value="zstd">zstd</option>
                 <option value="gzip">gzip</option>
                 <option value="xz">xz</option>
@@ -7170,7 +7170,7 @@ Select the Console tab to load.</pre>
                 <i class="info-tip" data-tip="Compression used when exporting an instance backup tarball. zstd recommended."></i>
               </label>
               <select id="virt-backup-compression" style="max-width:200px;">
-                <option value="">(LXD default)</option>
+                <option value="">(Virtualization(Incus) default)</option>
                 <option value="zstd">zstd</option>
                 <option value="gzip">gzip</option>
                 <option value="xz">xz</option>
@@ -7193,7 +7193,7 @@ Select the Console tab to load.</pre>
             <p style="font-size:12px;color:var(--text-3);margin:0 0 14px;line-height:1.55;">
               When enabled, ZNAS probes each VM or LXC you open for a running Docker daemon and renders the containers/stacks it finds on the instance's main screen. Stacks are grouped by their <code>com.docker.compose.project.config_files</code> label so you can Stop / Start / Restart / Update / Edit each project as a unit.
               <br><br>
-              Works only on instances where the <strong>LXD Terminal opens without a password</strong> — for LXC, that is any running container; for VMs, the <code>incus-agent</code> must be running inside the guest (Linux cloud images include it; Windows VMs and stripped-down Linuxes do not). Instances without the agent are silently skipped.
+              Works only on instances where the <strong>Virtualization(Incus) Terminal opens without a password</strong> — for LXC, that is any running container; for VMs, the <code>incus-agent</code> must be running inside the guest (Linux cloud images include it; Windows VMs and stripped-down Linuxes do not). Instances without the agent are silently skipped.
             </p>
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;margin-bottom:8px;">
               <input type="checkbox" id="virt-docker-detect-vm">
@@ -7418,11 +7418,11 @@ Select the Console tab to load.</pre>
                (rare setting), but the title still has its info icon. -->
           <div class="card">
             <h3 style="margin-bottom:14px;">Outbound proxy
-              <i class="info-tip tip-down" data-tip="Configure an HTTPS/HTTP proxy LXD should use to reach external image registries and the auto-updater. Most home/lab setups don't need this — leave blank for direct access."></i>
+              <i class="info-tip tip-down" data-tip="Configure an HTTPS/HTTP proxy Virtualization(Incus) should use to reach external image registries and the auto-updater. Most home/lab setups don't need this — leave blank for direct access."></i>
             </h3>
             <div class="form-group">
               <label><code>core.proxy_https</code>
-                <i class="info-tip" data-tip="HTTPS proxy URL LXD uses to reach external image registries and the auto-updater. Format: http://user:pass@host:port. Leave blank for direct access."></i>
+                <i class="info-tip" data-tip="HTTPS proxy URL Virtualization(Incus) uses to reach external image registries and the auto-updater. Format: http://user:pass@host:port. Leave blank for direct access."></i>
               </label>
               <input type="text" id="virt-proxy-https" placeholder="http://proxy:8080">
             </div>
@@ -8664,8 +8664,8 @@ Select the Console tab to load.</pre>
             </table>
           </div>
           <div id="vmpush-trust-warn" class="alert alert-warning" style="display:none;font-size:12px;">
-            <svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> LXD trust not configured for this server.
-            <button class="btn btn-ghost btn-sm" style="margin-left:8px;" onclick="_vmpushSyncTrust()">Sync LXD Trust</button>
+            <svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> Virtualization(Incus) trust not configured for this server.
+            <button class="btn btn-ghost btn-sm" style="margin-left:8px;" onclick="_vmpushSyncTrust()">Sync Virtualization(Incus) Trust</button>
           </div>
           <div id="vmpush-tpm-warn" class="alert alert-warning" style="display:none;font-size:12px;">
             <svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> This VM has a virtual TPM device. The destination must have <code>swtpm</code> installed (<code>apt install swtpm</code>) or the VM will fail to start.
@@ -8728,7 +8728,7 @@ Select the Console tab to load.</pre>
     <!-- Phase 1: description + prereqs -->
     <div id="lxd-enable-phase1" style="padding:20px 24px 24px;overflow-y:auto;flex:1;">
       <div style="font-size:13px;color:var(--text-2);line-height:1.65;margin-bottom:20px;">
-        This feature installs LXD — the system container and virtual machine manager — and performs the initial configuration required for VMs &amp; Containers mode in ZNAS. It will install LXD and the QEMU virtualisation stack from the system repositories; initialise the LXD daemon with a ZFS storage backend on the selected pool; configure a dedicated NAT bridge (<code style="background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:12px;">host-nat</code>) for container and VM internet access; create a physical NIC bridge (<code style="background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:12px;">vmbr0</code>, <code style="background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:12px;">vmbr1</code>, …) for each active network interface; and install <code style="background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:12px;">chrony</code> for accurate time synchronisation inside VMs.
+        This feature installs Virtualization(Incus) — the system container and virtual machine manager — and performs the initial configuration required for VMs &amp; Containers mode in ZNAS. It will install Virtualization(Incus) and the QEMU virtualisation stack from the system repositories; initialise the Virtualization(Incus) daemon with a ZFS storage backend on the selected pool; configure a dedicated NAT bridge (<code style="background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:12px;">host-nat</code>) for container and VM internet access; create a physical NIC bridge (<code style="background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:12px;">vmbr0</code>, <code style="background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:12px;">vmbr1</code>, …) for each active network interface; and install <code style="background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:12px;">chrony</code> for accurate time synchronisation inside VMs.
         <br><br>
         <span style="color:#f0b429;"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span> The network bridge step rewrites <code style="background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:12px;">/etc/network/interfaces</code> and restarts the networking service. Your SSH session may briefly disconnect.
       </div>
@@ -14683,7 +14683,7 @@ function renderVirtMetricsStatus(s) {
     dotColor = '#bf5af2'; dotLabel = '… starting';
   }
   let html = '<span style="color:' + dotColor + ';font-weight:700;">' + dotLabel + '</span>';
-  html += ' · <span title="LXD metrics endpoint">' + (s.endpoint || '') + '</span>';
+  html += ' · <span title="Virtualization(Incus) metrics endpoint">' + (s.endpoint || '') + '</span>';
   html += ' · last scrape ' + lastSeen;
   if (s.enabled && s.last_scrape_ts) {
     html += ' · ' + (s.last_instances || 0) + ' instances';
@@ -14714,7 +14714,7 @@ async function applyVirtMetricsCard() {
     });
     if (r.status === 409) {
       const d = await r.json();
-      const ok = confirm('LXD is already serving metrics on ' + (d.current || '?') +
+      const ok = confirm('Virtualization(Incus) is already serving metrics on ' + (d.current || '?') +
         '. Enabling the portal\'s built-in monitoring would change that to 127.0.0.1:9101 ' +
         'and break your external scraper. Continue?');
       if (!ok) {
@@ -45253,7 +45253,7 @@ function runReplicationTask(id, name, confirmed) {
         : '<span style="color:#6b7280;font-size:13px;"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><circle cx="12" cy="12" r="9"/></svg></span> <span style="font-size:12px;color:var(--text-3);">Not set</span>';
       const lxdLink = (s.lxd_enabled && _lxdAvailable)
         ? ` <button class="btn btn-ghost btn-sm" style="font-size:11px;padding:1px 6px;margin-left:6px;" ` +
-          `onclick="interlinkSyncLXDTrust('${_esc(s.id)}',this)" id="il-sync-lxd-${_esc(s.id)}">Sync LXD Trust</button>`
+          `onclick="interlinkSyncLXDTrust('${_esc(s.id)}',this)" id="il-sync-lxd-${_esc(s.id)}">Sync Virtualization(Incus) Trust</button>`
         : '';
       const ago = _relTime(s.linked_at);
       rows += `<tr>` +
@@ -45283,7 +45283,7 @@ function runReplicationTask(id, name, confirmed) {
       btn.innerHTML = '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M20 6 9 17l-5-5"/></svg> Synced';
       btn.style.color = '#22c55e';
     } catch(e) {
-      _showToast('LXD trust sync failed: ' + e.message, 'error');
+      _showToast('Virtualization(Incus) trust sync failed: ' + e.message, 'error');
       btn.disabled = false; btn.textContent = orig;
     }
   };
@@ -47404,9 +47404,9 @@ function _ciRenderComposeContainers(list, stackStatus) {
       `<button onclick="_ciComposeShowLogs('${esc(c.name)}')"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/></svg> Last Outputs</button>` +
       `<button onclick="_ciComposeShowInspect('${esc(c.name)}')"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg> Inspect</button>`;
     const termMenu = running
-      ? `<button onclick="_ciComposeTermBottom('${esc(c.name)}')">LXD Bottom Terminal</button>` +
-        `<button onclick="_ciComposeTermNewTab('${esc(c.name)}')">LXD Tab Terminal</button>` +
-        `<button onclick="_ciComposeTermNewWindow('${esc(c.name)}')">LXD Window Terminal</button>`
+      ? `<button onclick="_ciComposeTermBottom('${esc(c.name)}')">Virtualization(Incus) Bottom Terminal</button>` +
+        `<button onclick="_ciComposeTermNewTab('${esc(c.name)}')">Virtualization(Incus) Tab Terminal</button>` +
+        `<button onclick="_ciComposeTermNewWindow('${esc(c.name)}')">Virtualization(Incus) Window Terminal</button>`
       : `<div style="padding:10px 14px;font-size:12px;color:var(--text-3);">Container must be running</div>`;
     rows += `<tr oncontextmenu="event.preventDefault();_ciComposeRowCtxMenu(event,'${esc(c.name)}','${esc(c.service||'')}',${running})">
       <td data-col="name" class="fb-truncstart" style="${cellTd}font-family:monospace;" title="${esc(c.name)}">${esc(c.name)}</td>
@@ -47946,9 +47946,9 @@ function _ciRenderDockerGroups(list) {
         + `<button onclick="_ciDockerShowLogs('${esc(c.id)}','${esc(c.name)}')"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/></svg> Last Outputs</button>`
         + `<button onclick="_ciDockerShowInspect('${esc(c.id)}','${esc(c.name)}')"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg> Inspect</button>`;
       const termMenu = running
-        ? `<button onclick="_ciDockerTermBottom('${esc(c.id)}','${esc(c.name)}')">LXD Bottom Terminal</button>`
-          + `<button onclick="_ciDockerTermNewTab('${esc(c.id)}')">LXD Tab Terminal</button>`
-          + `<button onclick="_ciDockerTermNewWindow('${esc(c.id)}')">LXD Window Terminal</button>`
+        ? `<button onclick="_ciDockerTermBottom('${esc(c.id)}','${esc(c.name)}')">Virtualization(Incus) Bottom Terminal</button>`
+          + `<button onclick="_ciDockerTermNewTab('${esc(c.id)}')">Virtualization(Incus) Tab Terminal</button>`
+          + `<button onclick="_ciDockerTermNewWindow('${esc(c.id)}')">Virtualization(Incus) Window Terminal</button>`
         : `<div style="padding:10px 14px;font-size:12px;color:var(--text-3);">Container must be running</div>`;
       const portsFmt = _dockerFmtPorts(c.ports);
       // text-overflow ellipsis on the truncated cells (name, image, ports)
@@ -48004,11 +48004,11 @@ function _ciDockerRowCtxMenu(ev, id, name, running, hasProject) {
   _ciDockerCloseAllRowMenus();
   _ciCtxBuild(ev.clientX, ev.clientY, [
     { kind: 'header', label: 'Terminal' },
-    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> LXD Bottom Terminal',
+    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Bottom Terminal',
       onclick: () => _ciDockerTermBottom(id, name), enabled: running, dis_tip: 'Container must be running' },
-    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> LXD Tab Terminal',
+    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Tab Terminal',
       onclick: () => _ciDockerTermNewTab(id), enabled: running, dis_tip: 'Container must be running' },
-    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> LXD Window Terminal',
+    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Window Terminal',
       onclick: () => _ciDockerTermNewWindow(id), enabled: running, dis_tip: 'Container must be running' },
     { kind: 'divider' },
     ...(running
@@ -48032,11 +48032,11 @@ function _ciComposeRowCtxMenu(ev, name, service, running) {
   _ciComposeCloseAllRowMenus();
   _ciCtxBuild(ev.clientX, ev.clientY, [
     { kind: 'header', label: 'Terminal' },
-    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> LXD Bottom Terminal',
+    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Bottom Terminal',
       onclick: () => _ciComposeTermBottom(name), enabled: running, dis_tip: 'Container must be running' },
-    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> LXD Tab Terminal',
+    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Tab Terminal',
       onclick: () => _ciComposeTermNewTab(name), enabled: running, dis_tip: 'Container must be running' },
-    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> LXD Window Terminal',
+    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Window Terminal',
       onclick: () => _ciComposeTermNewWindow(name), enabled: running, dis_tip: 'Container must be running' },
     { kind: 'divider' },
     ...(running
@@ -53497,7 +53497,7 @@ async function initLXD() {
       const dot = document.getElementById('nav-lxd-dot');
       dot.style.display = 'inline-block';
       dot.style.background = '#3fb950';
-      dot.title = 'LXD ' + (data.version || '');
+      dot.title = 'Virtualization(Incus) ' + (data.version || '');
       document.getElementById('sidebar-mode-selector').style.display = '';
       // Standard users see only the modes their permissions allow. Admin and
       // read-only users keep all three.
@@ -54025,12 +54025,12 @@ function _lxdTermItems(name, type, status) {
     items.push({ kind:'item', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg> VGA Console', enabled:running, dis_tip:tip, onclick:() => openTermTab('vga:' + name) });
     items.push({ kind:'divider' });
   }
-  items.push({ kind:'item', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> LXD Bottom Terminal', enabled:running, dis_tip:tip, onclick:() => {
+  items.push({ kind:'item', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Bottom Terminal', enabled:running, dis_tip:tip, onclick:() => {
     if (_ciTermTabs.has(name)) { _ciTermActivateTab(name); _ciTermEnsureVisible(); return; }
     _ciTermEnsureVisible(); _ciTermOpenTab(name);
   }});
-  items.push({ kind:'item', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> LXD Tab Terminal',    enabled:running, dis_tip:tip, onclick:() => openLXDConsole(name) });
-  items.push({ kind:'item', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> LXD Window Terminal', enabled:running, dis_tip:tip, onclick:() => openTermWindow('lxd:' + name) });
+  items.push({ kind:'item', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Tab Terminal',    enabled:running, dis_tip:tip, onclick:() => openLXDConsole(name) });
+  items.push({ kind:'item', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Window Terminal', enabled:running, dis_tip:tip, onclick:() => openTermWindow('lxd:' + name) });
   return items;
 }
 function _lxdActionItems(name, type) {
@@ -54611,7 +54611,7 @@ function lxdEditRenderDisks() {
       ? `<select class="input" data-di="${i}" data-df="cache" style="width:90px;" title="QEMU cache mode for this disk">
           ${cacheOpts.map(([v,l])=>`<option value="${v}"${(disk.io_cache||'')==v?' selected':''}>${l}</option>`).join('')}
         </select>`
-      : `<span style="color:var(--text-3);" title="LXD daemon lacks the disk_io_cache extension">n/a</span>`;
+      : `<span style="color:var(--text-3);" title="Virtualization(Incus) daemon lacks the disk_io_cache extension">n/a</span>`;
 
     // Per-disk bus override (VM only). Empty = inherit VM-wide DiskBus.
     const busOpts = [['','inherit'],['virtio-blk','virtio-blk'],['virtio-scsi','virtio-scsi'],['nvme','nvme']];
@@ -54619,7 +54619,7 @@ function lxdEditRenderDisks() {
       ? `<select class="input" data-di="${i}" data-df="iobus" style="width:90px;" title="Per-disk bus override (overrides the VM-wide controller)">
           ${busOpts.map(([v,l])=>`<option value="${v}"${(disk.io_bus||'')==v?' selected':''}>${l}</option>`).join('')}
         </select>`
-      : `<span style="color:var(--text-3);" title="LXD < 5.21 lacks disk_io_bus — overall controller dropdown is also disabled">n/a</span>`;
+      : `<span style="color:var(--text-3);" title="This Virtualization(Incus) version lacks disk_io_bus — overall controller dropdown is also disabled">n/a</span>`;
 
     // Read-only toggle — universally supported. Hidden for root disks; LXD
     // rejects readonly=true on `/`.
@@ -55211,7 +55211,7 @@ async function openLXDEditModal(name, type) {
         dbSel.value = cfg.disk_bus || '';
         if (!caps.disk_io_bus) {
           dbSel.disabled = true;
-          dbSel.title = 'This LXD version does not support changing the disk controller (io.bus added in LXD 5.21 / Incus). Upgrade LXD or Incus to enable.';
+          dbSel.title = 'This Virtualization(Incus) version does not support changing the disk controller (io.bus). Upgrade Incus to enable.';
         } else {
           dbSel.disabled = false;
           dbSel.title = 'Disk controller bus presented to the guest';
@@ -55851,7 +55851,7 @@ async function openVMPushModal(name, type, isCompose) {
     if (!_relayActive) _interlinkServersCache = servers || [];
     const peers = servers.filter(s => s.online && s.lxd_enabled);
     if (!peers.length) {
-      serverSel.innerHTML = '<option value="">No online InterLink servers with LXD</option>';
+      serverSel.innerHTML = '<option value="">No online InterLink servers with Virtualization(Incus)</option>';
       document.getElementById('vmpush-push-btn').disabled = true;
     } else {
       serverSel.innerHTML = peers.map(s =>
@@ -56237,10 +56237,10 @@ async function _vmpushSyncTrust() {
   try {
     await _apiFetch('/api/incus/interlink-sync-trust/' + encodeURIComponent(serverID), { method: 'POST' });
     warn.style.display = 'none';
-    _showToast('LXD trust synced successfully', 'success');
+    _showToast('Virtualization(Incus) trust synced successfully', 'success');
   } catch(e) {
     _showToast('Sync failed: ' + e.message, 'error');
-    btn.disabled = false; btn.textContent = 'Sync LXD Trust';
+    btn.disabled = false; btn.textContent = 'Sync Virtualization(Incus) Trust';
   }
 }
 
@@ -61450,8 +61450,8 @@ async function lxdEnableStart() {
   _lxdEnableShowPhase(2);
   document.getElementById('lxd-enable-terminal').textContent = '';
   _lxdEnableRenderSteps([
-    {id:1,label:'Install LXD and QEMU packages',    status:'pending'},
-    {id:2,label:'Initialise LXD',                   status:'pending'},
+    {id:1,label:'Install Virtualization(Incus) and QEMU packages',    status:'pending'},
+    {id:2,label:'Initialise Virtualization(Incus)',                   status:'pending'},
     {id:3,label:'Configure physical NIC bridges',   status:'pending'},
     {id:4,label:'Install chrony (time synchronisation)', status:'pending'},
   ]);
@@ -62169,13 +62169,13 @@ function _navInjectTerminalItems(dd, inst) {
   if (isVM) {
     mk('<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg> VGA Console', () => openTermTab('vga:' + name));
   }
-  mk('<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> LXD Bottom Terminal', () => {
+  mk('<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Bottom Terminal', () => {
     if (_ciTermTabs.has(name)) { _ciTermActivateTab(name); _ciTermEnsureVisible(); return; }
     _ciTermEnsureVisible();
     _ciTermOpenTab(name);
   });
-  mk('<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> LXD Tab Terminal',    () => openLXDConsole(name));
-  mk('<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> LXD Window Terminal', () => openTermWindow('lxd:' + name));
+  mk('<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Tab Terminal',    () => openLXDConsole(name));
+  mk('<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Window Terminal', () => openTermWindow('lxd:' + name));
   // Separator between our injected items and the burger's existing ones.
   const sep = document.createElement('hr');
   sep.className = 'menu-sep';

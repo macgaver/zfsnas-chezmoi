@@ -347,7 +347,7 @@ func HandleInterlinkRemoteLXDStorage(appCfg *config.AppConfig) http.HandlerFunc 
 		}
 		pools, err := system.GetRemoteLXDStoragePools(ls.URL, ls.SharedSecret, ls.TLSFingerprint)
 		if err != nil {
-			jsonErr(w, http.StatusBadGateway, "cannot get remote LXD storage pools: "+err.Error())
+			jsonErr(w, http.StatusBadGateway, "cannot get remote Virtualization(Incus) storage pools: "+err.Error())
 			return
 		}
 		jsonOK(w, map[string][]string{"pools": pools})
@@ -372,7 +372,7 @@ func HandleInterlinkRemoteLXDBridges(appCfg *config.AppConfig) http.HandlerFunc 
 		}
 		bridges, err := system.GetRemoteLXDBridges(ls.URL, ls.SharedSecret, ls.TLSFingerprint)
 		if err != nil {
-			jsonErr(w, http.StatusBadGateway, "cannot get remote LXD bridges: "+err.Error())
+			jsonErr(w, http.StatusBadGateway, "cannot get remote Virtualization(Incus) bridges: "+err.Error())
 			return
 		}
 		jsonOK(w, map[string]interface{}{"bridges": bridges})
@@ -397,7 +397,7 @@ func HandleInterlinkRemoteLXDInstances(appCfg *config.AppConfig) http.HandlerFun
 		}
 		instances, err := system.GetRemoteLXDInstances(ls.URL, ls.SharedSecret, ls.TLSFingerprint)
 		if err != nil {
-			jsonErr(w, http.StatusBadGateway, "cannot get remote LXD instances: "+err.Error())
+			jsonErr(w, http.StatusBadGateway, "cannot get remote Virtualization(Incus) instances: "+err.Error())
 			return
 		}
 		jsonOK(w, map[string]interface{}{"instances": instances})
