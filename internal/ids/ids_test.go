@@ -29,6 +29,9 @@ func TestStore_AggregatesAndPersists(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "alerts.json.gz")
 	s := NewStore(p)
 	e, _ := ParseEVE([]byte(eveLine))
+	// A recent time: Save prunes alerts older than the retention, so the
+	// fixed date of the sample line would make this test expire.
+	e.Time = time.Now().Add(-time.Hour).Truncate(time.Second)
 	s.Add(e)
 	e2 := e
 	e2.Time = e.Time.Add(time.Minute)
