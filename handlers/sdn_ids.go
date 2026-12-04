@@ -319,3 +319,42 @@ func StartSDNIDSAlerts(appCfg *config.AppConfig) {
 		}()
 	}
 }
+
+// HandleSDNIDSRule — GET /api/sdn/ids/rule?sid=N: the installed signature,
+// parsed, for the explanation popup.
+func HandleSDNIDSRule(appCfg *config.AppConfig) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sid, err := strconv.Atoi(r.URL.Query().Get("sid"))
+		if err != nil || sid <= 0 {
+			jsonErr(w, http.StatusBadRequest, "sid must be a positive number")
+			return
+		}
+		c, err := sdnStoreFor(appCfg).LoadConfirmed()
+		if err != nil {
+			jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		rule, ok := system.SDNIDSRule(c, sid)
+		if !ok {
+			jsonErr(w, http.StatusNotFound, fmt.Sprintf("signature %d is not in the installed rules (removed by a rule update, or a rule set that is no longer selected)", sid))
+			return
+		}
+		jsonOK(w, rule)
+	}
+}
+
+// HandleSDNIDSCVE — GET /api/sdn/ids/cve?id=CVE-…: the NVD record and EPSS
+// score of a CVE a signature references (fetched from the Internet, cached).
+func HandleSDNIDSCVE(w http.ResponseWriter, r *http.Request) {
+	id := system.NormalizeCVE(r.URL.Query().Get("id"))
+	if id == "" {
+		jsonErr(w, http.StatusBadRequest, "not a CVE id")
+		return
+	}
+	c, err := system.SDNCVEInfo(id)
+	if err != nil {
+		jsonErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	jsonOK(w, c)
+}

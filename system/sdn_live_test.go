@@ -196,3 +196,25 @@ func TestParseNftCountersDefaultDeny(t *testing.T) {
 		t.Fatalf("rule counter lost: %+v", got)
 	}
 }
+
+// An interface's default-deny drops count for that interface and the total.
+func TestParseNftCountersDefaultDenyPerInterface(t *testing.T) {
+	b := []byte(`{"nftables":[
+	 {"rule":{"family":"ip","table":"znas_sdn","chain":"input","comment":"default-deny:wan1","expr":[{"counter":{"packets":9,"bytes":500}},{"drop":null}]}},
+	 {"rule":{"family":"ip","table":"znas_sdn","chain":"forward","comment":"default-deny:wan1","expr":[{"counter":{"packets":1,"bytes":50}},{"drop":null}]}},
+	 {"rule":{"family":"ip","table":"znas_sdn","chain":"input","comment":"default-deny:lan1","expr":[{"counter":{"packets":0,"bytes":0}},{"drop":null}]}},
+	 {"rule":{"family":"ip","table":"znas_sdn","chain":"input","comment":"default-deny","expr":[{"counter":{"packets":2,"bytes":80}},{"drop":null}]}}]}`)
+	got, err := parseNftCounters(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := got[SDNDefaultDenyCounter+":wan1"]; d.Packets != 10 || d.Bytes != 550 {
+		t.Fatalf("wan1: %+v", d)
+	}
+	if d, ok := got[SDNDefaultDenyCounter+":lan1"]; !ok || d.Packets != 0 {
+		t.Fatalf("lan1 must be present with 0: %+v", got)
+	}
+	if d := got[SDNDefaultDenyCounter]; d.Packets != 12 {
+		t.Fatalf("total: %+v", d)
+	}
+}

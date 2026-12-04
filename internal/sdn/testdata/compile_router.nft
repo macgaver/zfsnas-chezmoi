@@ -37,6 +37,9 @@ table ip znas_sdn {
 		iifname "br-enp2s0-v800" jump in_if000800
 		meta l4proto { tcp, udp } update @blk { ip saddr . meta l4proto . th dport . iifname . 0x0 }
 		meta l4proto != { tcp, udp } update @blk { ip saddr . meta l4proto . 0 . iifname . 0x0 }
+		iifname "enp1s0" counter drop comment "default-deny:if000001"
+		iifname "enp2s0-v700" counter drop comment "default-deny:if000700"
+		iifname "br-enp2s0-v800" counter drop comment "default-deny:if000800"
 		counter drop comment "default-deny"
 	}
 	chain forward {
@@ -51,6 +54,9 @@ table ip znas_sdn {
 		iifname "br-enp2s0-v800" jump fw_if000800
 		meta l4proto { tcp, udp } update @blk { ip saddr . meta l4proto . th dport . iifname . 0x0 }
 		meta l4proto != { tcp, udp } update @blk { ip saddr . meta l4proto . 0 . iifname . 0x0 }
+		iifname "enp1s0" counter drop comment "default-deny:if000001"
+		iifname "enp2s0-v700" counter drop comment "default-deny:if000700"
+		iifname "br-enp2s0-v800" counter drop comment "default-deny:if000800"
 		counter drop comment "default-deny"
 	}
 	chain any_in {

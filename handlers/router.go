@@ -734,6 +734,8 @@ func NewRouter(staticFS fs.FS, readFile func(string) ([]byte, error), appCfg *co
 	r.Handle("/api/sdn/ids/alerts", fwView(HandleSDNIDSAlerts(appCfg))).Methods("GET")
 	r.Handle("/api/sdn/ids/alerts", fwAdmin(HandleSDNIDSClearAlerts(appCfg))).Methods("DELETE")
 	r.Handle("/api/sdn/ids/names", fwView(HandleSDNHostNames(appCfg))).Methods("GET")
+	r.Handle("/api/sdn/ids/rule", fwView(HandleSDNIDSRule(appCfg))).Methods("GET")
+	r.Handle("/api/sdn/ids/cve", fwView(http.HandlerFunc(HandleSDNIDSCVE))).Methods("GET")
 	r.Handle("/api/sdn/hostinfo", fwView(HandleSDNHostInfo(appCfg))).Methods("GET")
 	r.Handle("/api/sdn/hostinfo/owner", fwView(HandleSDNHostOwner(appCfg))).Methods("GET")
 	r.Handle("/api/sdn/ipinfo", fwView(http.HandlerFunc(HandleSDNIPInfo))).Methods("GET")

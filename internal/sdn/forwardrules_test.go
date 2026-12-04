@@ -96,7 +96,7 @@ func TestCompile_ForwardThroughRules(t *testing.T) {
 		t.Fatalf("dispatch must come before the blanket accept:\n%s", fw)
 	}
 	pf := chainBody(got, "pffw_ifwan")
-	if !strings.Contains(pf, "jump any_fw") || !strings.Contains(pf, "jump fw_ifwan") || !strings.HasSuffix(strings.TrimSpace(pf), `drop comment "default-deny"`) {
+	if !strings.Contains(pf, "jump any_fw") || !strings.Contains(pf, "jump fw_ifwan") || !strings.HasSuffix(strings.TrimSpace(pf), `drop comment "default-deny:ifwan"`) {
 		t.Fatalf("forward chain:\n%s", pf)
 	}
 	wan := chainBody(got, "fw_ifwan")

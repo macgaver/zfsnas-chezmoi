@@ -3,6 +3,7 @@ package sdn
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -280,6 +281,11 @@ func TestCompile_BlkUpdateNeverCarriesVerdict(t *testing.T) {
 		body := chainBody(got, ch)
 		if !strings.HasSuffix(strings.TrimSpace(body), `counter drop comment "default-deny"`) {
 			t.Fatalf("%s must end with an unconditional drop:\n%s", ch, body)
+		}
+		for _, in := range c.Interfaces {
+			if !strings.Contains(body, fmt.Sprintf("iifname %q counter drop comment %q", in.L3Device(), DefaultDenyComment(in.ID))) {
+				t.Fatalf("%s lacks the default deny of %s:\n%s", ch, in.ID, body)
+			}
 		}
 	}
 	// every rule chain line with an update is followed by its verdict line

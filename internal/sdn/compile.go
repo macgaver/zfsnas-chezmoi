@@ -114,6 +114,10 @@ const (
 // back per rule (`nft -j list table`).
 func RuleComment(ruleID string) string { return "r:" + ruleID }
 
+// DefaultDenyComment tags the default-deny drop of traffic arriving on one
+// interface; the plain "default-deny" line catches the rest.
+func DefaultDenyComment(ifaceID string) string { return "default-deny:" + ifaceID }
+
 // Compile validates the config and renders the full `nft -f` script.
 //
 // Shape: base chains input/forward accept anything that did not enter on an
@@ -196,6 +200,12 @@ func Compile(c *Config, env Env) (string, error) {
 		// a drop on the same line would be skipped and the packet accepted.
 		fmt.Fprintf(&b, "\t\tmeta l4proto { tcp, udp } %s\n", blkUpdate(true, 0))
 		fmt.Fprintf(&b, "\t\tmeta l4proto != { tcp, udp } %s\n", blkUpdate(false, 0))
+		// One drop per interface so the Rules page can show the default
+		// deny's hits for the interface being viewed; the last line catches
+		// anything else (same verdict).
+		for _, in := range c.Interfaces {
+			fmt.Fprintf(&b, "\t\tiifname %q counter drop comment %q\n", in.L3Device(), DefaultDenyComment(in.ID))
+		}
 		b.WriteString("\t\tcounter drop comment \"default-deny\"\n\t}\n")
 	}
 
@@ -212,7 +222,7 @@ func Compile(c *Config, env Env) (string, error) {
 			fmt.Fprintf(&b, "\tchain %s {\n\t\tjump any_%s\n\t\tjump %s_%s\n", forwardChain(hook, id), pre, pre, id)
 			fmt.Fprintf(&b, "\t\tmeta l4proto { tcp, udp } %s\n", blkUpdate(true, 0))
 			fmt.Fprintf(&b, "\t\tmeta l4proto != { tcp, udp } %s\n", blkUpdate(false, 0))
-			b.WriteString("\t\tcounter drop comment \"default-deny\"\n\t}\n")
+			fmt.Fprintf(&b, "\t\tcounter drop comment %q\n\t}\n", DefaultDenyComment(id))
 		}
 	}
 	for _, ch := range chains {

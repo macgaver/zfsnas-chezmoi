@@ -190,13 +190,14 @@
         <div style="padding:10px 14px" class="fw-chips">${groups.map(g => `<button type="button" class="fw-ichip${s.categories.includes(g) ? ' on' : ''}" data-cat="${F.E(g)}" ${admin ? '' : 'disabled'}>${F.E(label(g))}</button>`).join('')}</div></div>
       <div class="fw-tcard" style="margin-top:14px"><div class="fw-tch"><h3>Suppressed signatures</h3><span class="fw-sub">added from the IDS alerts page</span></div>
         <div class="fw-tscroll"><table class="fw-table"><thead><tr><th>Signature id</th><th>Only for</th><th>Note</th><th></th></tr></thead><tbody>
-        ${s.suppressed.map((x, k) => `<tr><td class="fw-mono">${F.E(x.sid)}</td><td class="fw-mono">${F.E(x.ip || 'everyone')}</td><td>${F.E(x.note || '')}</td>
+        ${s.suppressed.map((x, k) => `<tr><td class="fw-mono"><a href="#" class="fw-sidlink" data-sidn="${F.E(x.sid)}" title="What is this signature about?">${F.E(x.sid)}</a></td><td class="fw-mono">${F.E(x.ip || 'everyone')}</td><td>${F.E(x.note || '')}</td>
           <td>${admin ? `<button class="fw-icon-btn" data-unsup="${k}">${F.icon('trash', 12)}</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" style="color:var(--text-3)">None.</td></tr>'}
         </tbody></table></div></div>`;
   }
 
   function wireSettings(root) {
     const s = ids();
+    root.querySelectorAll('[data-sidn]').forEach(el => el.onclick = e => { e.preventDefault(); window.fwIDSRulePopup(Number(el.dataset.sidn), { suppressed: true }); });
     const inst = root.querySelector('#fw-ids-install');
     if (inst) inst.onclick = async () => {
       inst.disabled = true; inst.textContent = 'Installing…';
@@ -277,7 +278,7 @@
       const [sl, sc] = SEV[a.severity] || ['?', 'none'];
       const i = ifaceById(a.interface);
       return `<tr><td data-v="${a.severity}"><span class="fw-sevb ${sc}">${sl}</span></td>
-        <td style="white-space:normal;min-width:220px;max-width:340px"><div style="color:var(--text)">${F.E(a.signature)}</div><small style="color:var(--text-3)">${F.E(a.category || '')} · sid ${F.E(a.sid)}</small>${silenced(a) ? ' <span class="fw-badge none" title="This signature is suppressed: no new alert once the suppression is applied. Those seen before stay in the history.">suppressed</span>' : ''}</td>
+        <td style="white-space:normal;min-width:220px;max-width:340px"><div style="color:var(--text)">${F.E(a.signature)}</div><small style="color:var(--text-3)">${F.E(a.category || '')} · <a href="#" class="fw-sidlink" data-sid="${k}" title="What is this signature about?">sid ${F.E(a.sid)}</a></small>${silenced(a) ? ' <span class="fw-badge none" title="This signature is suppressed: no new alert once the suppression is applied. Those seen before stay in the history.">suppressed</span>' : ''}</td>
         <td class="fw-mono fw-ipcell" data-v="${F.E(a.src_inside || a.src)}" data-ipcard="${k}"><div>${flag(a.src_cc)}${host(a.src, a.src_inside)} ${a.dir === 'internal' ? '<span class="fw-dir" style="margin-left:4px;background:var(--surface2);color:var(--text-3)">internal</span>' : `<span class="fw-dir ${a.incoming ? 'in' : 'out'}" style="margin-left:4px">${a.incoming ? '→ in' : 'out →'}</span>`}${a.dir === 'in' && a.open === false ? ' <span class="fw-badge none" title="No forward or allow rule opens this port: the firewall dropped it">closed port</span>' : ''}</div>
           <div style="margin-top:3px">${flag(a.dst_cc)}${host(a.dst, a.dst_inside)}${a.port_count > 1
           ? ` <small title="${F.E((a.ports || []).join(', ') + (a.port_count > (a.ports || []).length ? ', …' : ''))}" style="color:var(--accent-warn)">${F.E(a.port_count)} ports</small>`
@@ -330,8 +331,7 @@
     const list = visible();
     wireCards(root, list);
     wireClear(root);
-    root.querySelectorAll('[data-block]').forEach(b => b.onclick = () => {
-      const a = list[Number(b.dataset.block)];
+    const openBlock = a => {
       // The outside party: for a response alert (a LAN client fetched
       // something bad) the "source" is the outside server.
       const ip = a.incoming ? a.src : a.dst;
@@ -343,9 +343,8 @@
           const at = n.rules.findIndex(r => !r.interface);
           at < 0 ? n.rules.unshift(...rules) : n.rules.splice(at, 0, ...rules);
         }).then(ok => { if (ok) F.toast('Block rules added to the draft — Apply to enforce them', 'success'); }); } }] });
-    });
-    root.querySelectorAll('[data-sup]').forEach(b => b.onclick = () => {
-      const a = list[Number(b.dataset.sup)];
+    };
+    const openSuppress = a => {
       const box = document.createElement('div');
       box.innerHTML = `<p style="margin-top:0"><b>${F.E(a.signature)}</b> (sid ${F.E(a.sid)})</p><div id="fw-sup-who"></div>`;
       let who = 'all';
@@ -354,6 +353,15 @@
         n.ids.suppressed = n.ids.suppressed || [];
         n.ids.suppressed.push({ sid: a.sid, ip: who === 'ip' ? (a.incoming ? a.src : a.dst) : '', note: a.signature.slice(0, 80) });
       }).then(ok => { if (ok) F.toast('Suppression added to the draft — Apply to use it', 'success'); }); } }] });
+    };
+    root.querySelectorAll('[data-block]').forEach(b => b.onclick = () => openBlock(list[Number(b.dataset.block)]));
+    root.querySelectorAll('[data-sup]').forEach(b => b.onclick = () => openSuppress(list[Number(b.dataset.sup)]));
+    // SID → what the signature is about (with what this page saw of it)
+    root.querySelectorAll('[data-sid]').forEach(el => el.onclick = e => {
+      e.preventDefault();
+      const a = list[Number(el.dataset.sid)], admin = F.isAdmin();
+      window.fwIDSRulePopup(a.sid, { group: a, alerts: alerts.filter(x => x.sid === a.sid), hours, nameOf,
+        onBlock: admin ? openBlock : null, onSuppress: admin ? openSuppress : null, suppressed: ids().suppressed.some(x => x.sid === a.sid) });
     });
   }
 

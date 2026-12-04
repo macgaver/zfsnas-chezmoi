@@ -894,3 +894,94 @@ body.fw-sorting.fw-sort-deny, body.fw-sorting.fw-sort-deny * { cursor: not-allow
 .fw-log-rlink { border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; padding: 0; text-align: left; }
 .fw-log-rlink:hover { text-decoration: underline; text-underline-offset: 3px; }
 .fw-log-port { color: var(--text-3); }
+
+/* ── IDS signature popup (sdn-ids-rule.js) ─────────────────────────────── */
+.fw-sidlink { color: var(--accent-2); text-decoration: none; border-bottom: 1px dotted currentColor; cursor: pointer; }
+.fw-sidlink:hover { border-bottom-style: solid; }
+.fw-sig-modal .modal-body { padding-top: 0; }
+.fw-sig { font-size: 13.5px; line-height: 1.55; color: var(--text-2); }
+.fw-sig b { color: var(--text); }
+.fw-sig code { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12px; background: var(--surface2); padding: 1px 5px; border-radius: 5px; }
+.fw-sig-muted { color: var(--text-3); }
+.fw-sig-loading { display: flex; align-items: center; gap: 8px; padding: 30px 0; color: var(--text-3); }
+.fw-sig-hero { position: relative; padding: 16px 18px 14px 20px; margin-bottom: 6px; border-radius: 14px; border: 1px solid var(--border);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--sig-c) 13%, transparent), transparent 65%), var(--surface); overflow: hidden; }
+.fw-sig-hero::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--sig-c); }
+.fw-sig-hero-top { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fw-sig-title { margin: 10px 0 4px; font-size: 19px; line-height: 1.3; font-weight: 650; color: var(--text); overflow-wrap: anywhere; }
+.fw-sig-sub { font-size: 12px; color: var(--text-3); }
+.fw-sig-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 2px 9px; border-radius: 999px; background: var(--surface2);
+  color: var(--text-2); border: 1px solid var(--border); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.fw-sig-chip.fw-sig-kev { background: rgba(255,69,58,.12); color: var(--fw-blk); border-color: rgba(255,69,58,.35); font-weight: 600; }
+.fw-sig-sec { padding: 14px 0 4px; border-top: 1px solid var(--border); margin-top: 10px; }
+.fw-sig-sec h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; font-weight: 650; letter-spacing: .03em; text-transform: uppercase; color: var(--text-3); }
+.fw-sig-sec h3 svg { color: var(--accent-2); }
+.fw-sig-sec p { margin: 0 0 8px; }
+.fw-sig-h4 { font-size: 11.5px; font-weight: 650; letter-spacing: .03em; text-transform: uppercase; color: var(--text-3); margin-bottom: 6px; }
+.fw-sig-a { color: var(--accent-2); text-decoration: none; display: inline-flex; align-items: center; gap: 3px; overflow-wrap: anywhere; }
+.fw-sig-a:hover { text-decoration: underline; }
+.fw-sig-verdict { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 11px; margin-bottom: 10px; font-size: 14px; }
+.fw-sig-verdict.ok { background: color-mix(in srgb, var(--fw-allow) 12%, transparent); color: var(--fw-allow); }
+.fw-sig-verdict.warn { background: rgba(255,159,10,.13); color: var(--accent-warn); }
+.fw-sig-verdict.bad { background: rgba(255,69,58,.12); color: var(--fw-blk); }
+.fw-sig-verdict.info { background: var(--surface2); color: var(--accent-2); }
+.fw-sig-verdict b { color: inherit; }
+.fw-sig-todo { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fw-sig-todo li { display: flex; gap: 10px; align-items: flex-start; }
+.fw-sig-todo li svg { flex: none; margin-top: 3px; color: var(--text-3); }
+.fw-sig-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.fw-sig-refs { list-style: none; padding-left: 0; }
+.fw-sig-refs li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.fw-sig-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.fw-sig-kpis > div { background: var(--surface2); border-radius: 10px; padding: 9px 12px; display: flex; flex-direction: column; }
+.fw-sig-kpis b { font-size: 20px; font-weight: 650; line-height: 1.2; }
+.fw-sig-kpis span { font-size: 11.5px; color: var(--text-3); }
+.fw-sig-two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.fw-sig-toprow { display: grid; grid-template-columns: minmax(0, 1fr) 70px auto; gap: 8px; align-items: center; padding: 3px 0; font-size: 12.5px; }
+.fw-sig-toprow > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fw-sig-bar { display: inline-block; height: 6px; border-radius: 3px; background: var(--surface2); overflow: hidden; width: 100%; }
+.fw-sig-bar.wide { width: auto; flex: 1; min-width: 80px; }
+.fw-sig-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent-2); }
+.fw-sig-ports { display: flex; flex-wrap: wrap; gap: 5px; }
+.fw-sig-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.fw-sig-fact { background: var(--surface2); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+.fw-sig-fact > span { font-size: 11px; color: var(--text-3); text-transform: uppercase; letter-spacing: .03em; }
+.fw-sig-fact > b { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.fw-sig-chain { display: flex; flex-wrap: wrap; gap: 3px; }
+.fw-sig-chain a { font-size: 11px; padding: 4px 8px; background: var(--surface2); color: var(--text-3); text-decoration: none; border-radius: 4px;
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 0 100%, 6px 50%); padding-left: 12px; padding-right: 12px; }
+.fw-sig-chain a.on { background: var(--fw-blk); color: #fff; font-weight: 650; }
+.fw-sig-chain a:hover:not(.on) { color: var(--text); }
+.fw-sig-mt td { vertical-align: top; font-size: 12.5px; }
+.fw-sig-code { white-space: pre-wrap; word-break: break-all; }
+.fw-sig-raw { margin-top: 10px; }
+.fw-sig-raw summary { cursor: pointer; color: var(--text-2); display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.fw-sig-rawbox { position: relative; margin-top: 8px; }
+.fw-sig-rawbox pre { margin: 0; padding: 12px 14px; padding-right: 80px; background: var(--surface2); border-radius: 10px; font-size: 11.5px; line-height: 1.5;
+  white-space: pre-wrap; word-break: break-all; max-height: 260px; overflow: auto; font-family: "SF Mono", ui-monospace, Menlo, monospace; color: var(--text-2); }
+.fw-sig-copy { position: absolute; top: 8px; right: 8px; }
+.fw-sig-cve { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; background: var(--surface); }
+.fw-sig-cve-h { display: flex; gap: 14px; align-items: center; }
+.fw-sig-ring { --p: 0; --c: var(--text-3); flex: none; width: 64px; height: 64px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(closest-side, var(--surface) 78%, transparent 80% 100%), conic-gradient(var(--c) calc(var(--p) * 1%), var(--surface2) 0); }
+.fw-sig-ring b { font-size: 18px; line-height: 1; color: var(--c); }
+.fw-sig-ring small { font-size: 8.5px; letter-spacing: .05em; color: var(--text-3); margin-top: 2px; }
+.fw-sig-kevbox { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(255,69,58,.10);
+  border: 1px solid rgba(255,69,58,.3); color: var(--fw-blk); }
+.fw-sig-kevbox svg { flex: none; margin-top: 2px; }
+.fw-sig-kevbox b { color: var(--fw-blk); }
+.fw-sig-desc { margin: 12px 0 10px !important; color: var(--text); }
+.fw-sig-cia { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--text-3); margin-bottom: 8px; }
+.fw-sig-cia .lvl-high { color: var(--fw-blk); }
+.fw-sig-cia .lvl-low { color: var(--accent-warn); }
+.fw-sig-cia .lvl-none { color: var(--text-3); }
+.fw-sig-epss { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 12.5px; margin: 6px 0; }
+.fw-sig-links { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; font-size: 12.5px; }
+@media (max-width: 640px) {
+  .fw-sig-kpis { grid-template-columns: repeat(2, 1fr); }
+  .fw-sig-two { grid-template-columns: 1fr; }
+  .fw-sig-title { font-size: 17px; }
+  .fw-sig-modal .modal-footer { flex-wrap: wrap; }
+  .fw-sig-hero { padding: 12px 12px 12px 16px; }
+  .fw-sig-chip { white-space: normal; border-radius: 10px; }
+}

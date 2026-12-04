@@ -201,7 +201,8 @@ type RuleCounter struct {
 // SDNRuleCounters reads the live counters of every rule (`nft -j list
 // table`), summing the lines of rules compiled into several chains/lines,
 // and adds the sampled history.
-// SDNDefaultDenyCounter is the counters key of the default deny.
+// SDNDefaultDenyCounter is the counters key of the default deny (all
+// interfaces); "_default:<interface id>" holds one interface's share.
 const SDNDefaultDenyCounter = "_default"
 
 func SDNRuleCounters() (map[string]RuleCounter, error) {
@@ -239,25 +240,34 @@ func parseNftCounters(b []byte) (map[string]RuleCounter, error) {
 			continue
 		}
 		id, ok := strings.CutPrefix(it.Rule.Comment, "r:")
+		ids := []string{id}
 		if it.Rule.Comment == "default-deny" {
-			// The final drop of the input and forward chains, summed: the
+			// The final drops of the input and forward chains, summed: the
 			// Rules page shows it under the list (rule ids are hex, no clash).
-			id, ok = SDNDefaultDenyCounter, true
+			ids, ok = []string{SDNDefaultDenyCounter}, true
+		} else if iface, isDD := strings.CutPrefix(it.Rule.Comment, "default-deny:"); isDD {
+			// Per interface ("_default:<id>"), also counted in the total.
+			ids, ok = []string{SDNDefaultDenyCounter, SDNDefaultDenyCounter + ":" + iface}, true
 		}
 		if !ok {
 			continue
 		}
-		c := m[id]
+		var pk, by uint64
 		for _, raw := range it.Rule.Expr {
 			var e struct {
 				Counter *struct{ Packets, Bytes uint64 } `json:"counter"`
 			}
 			if json.Unmarshal(raw, &e) == nil && e.Counter != nil {
-				c.Packets += e.Counter.Packets
-				c.Bytes += e.Counter.Bytes
+				pk += e.Counter.Packets
+				by += e.Counter.Bytes
 			}
 		}
-		m[id] = c
+		for _, id := range ids {
+			c := m[id]
+			c.Packets += pk
+			c.Bytes += by
+			m[id] = c
+		}
 	}
 	return m, nil
 }

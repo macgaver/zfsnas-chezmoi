@@ -1576,7 +1576,9 @@
         <div class="fw-endnote-t"><b>Monitor only — nothing is dropped yet</b>
         <span>Once you switch to Router mode, traffic${where} that reaches the end of this list without being allowed by a rule above will be dropped (default deny). ${order}</span></div></div>`;
     }
-    const d = counters[DEFAULT_DENY] || {};
+    // A specific interface shows its own default-deny hits.
+    const one = rulesTab !== 'all' && rulesTab !== '';
+    const d = (one ? counters[DEFAULT_DENY + ':' + rulesTab] : counters[DEFAULT_DENY]) || {};
     return `<div class="fw-endnote">${icon('shield', 18)}
       <div class="fw-endnote-t"><b>Everything else is dropped</b>
       <span>Traffic${where} that reaches the end of this list without being allowed by a rule above is silently dropped — the <b>default deny</b>. ${order}</span></div>
