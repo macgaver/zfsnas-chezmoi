@@ -126,8 +126,19 @@ func TestWebProxyACLRulesAllowOnly(t *testing.T) {
 			t.Fatalf("Incus applies reject before allow regardless of order: only allow rules may be used, got %v", r)
 		}
 	}
-	if eg[0]["destination"] != "10.121.167.132" || eg[0]["destination_port"] != "8080" || len(eg) != 4 {
-		t.Errorf("targets/DNS/internet rules wrong: %v", eg)
+	if eg[0]["destination"] != "10.121.167.132" || eg[0]["destination_port"] != "8080" || len(eg) != 5 {
+		t.Errorf("targets/DNS/DHCP/internet rules wrong: %v", eg)
+	}
+	// The lease must be renewable: unicast to the host and the rebind
+	// broadcast, both from the leased address.
+	dhcp := false
+	for _, r := range eg {
+		if r["protocol"] == "udp" && r["destination_port"] == "67" && r["destination"] == "10.121.167.1,255.255.255.255" {
+			dhcp = true
+		}
+	}
+	if !dhcp {
+		t.Errorf("no DHCP renewal rule: %v", eg)
 	}
 	y := webProxyACLYAML(in, eg)
 	if !strings.Contains(y, "egress:\n- state: enabled\n  action: \"allow\"") {

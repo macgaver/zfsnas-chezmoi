@@ -706,7 +706,7 @@ const webProxyACLName = "znas-proxy"
 // order written — every reject beats every allow — so the policy is written
 // with allow rules only, and anything unmatched is rejected by the NIC's
 // default action. Ingress: web ports from anywhere. Egress: the configured
-// targets, DNS to the host, and web ports to the PUBLIC internet only
+// targets, DNS and DHCP to the host, and web ports to the PUBLIC internet only
 // (Debian security updates come from a CDN whose addresses change, so they
 // cannot be listed). Nothing else on a private or local network is
 // reachable: a compromised nginx cannot probe the LAN.
@@ -731,6 +731,12 @@ func webProxyACLRules(upstreams []netip.AddrPort, gateway netip.Addr) (ingress, 
 			egress = append(egress, map[string]string{"action": "allow", "protocol": proto,
 				"destination": gateway.String(), "destination_port": "53", "description": "DNS"})
 		}
+		// DHCP lease renewal. Incus itself only lets through the first
+		// request (from 0.0.0.0); the renewal goes to the host from the
+		// leased address and the rebind is a broadcast from it. Without
+		// these the lease runs out and the container loses its address.
+		egress = append(egress, map[string]string{"action": "allow", "protocol": "udp",
+			"destination": gateway.String() + ",255.255.255.255", "destination_port": "67", "description": "DHCP renewal"})
 	}
 	var public []string
 	for _, p := range publicIPv4() {
