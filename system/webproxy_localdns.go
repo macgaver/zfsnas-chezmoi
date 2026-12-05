@@ -149,7 +149,9 @@ func WebProxyLocalDNS(configDir string) WebProxyLocalDNSView {
 		v.Reason = err.Error()
 		return v
 	}
-	v.Names = webProxyLocalNames(c)
+	if n := webProxyLocalNames(c); n != nil {
+		v.Names = n
+	}
 	ifs, why := webProxyLocalDNSIfaces()
 	if why != "" {
 		v.Reason = why

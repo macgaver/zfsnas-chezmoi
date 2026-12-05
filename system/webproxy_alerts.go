@@ -14,7 +14,7 @@ import (
 )
 
 // WebProxyAlert sends a notification (wired by handlers to internal/alerts:
-// system cannot import it). key: "webproxy_cert" | "webproxy_access".
+// system cannot import it). key: one of the wp_* event keys of internal/alerts.
 var WebProxyAlert func(key, subject, event, details string)
 
 func wpAlert(key, subject, event, details string) {
@@ -46,7 +46,7 @@ func wpAlertBan(ip, reason, host string, until time.Time) {
 	}
 	wpBanAlerts = append(wpBanAlerts, now)
 	wpBanAlertMu.Unlock()
-	wpAlert("webproxy_access", "Web Proxy: "+ip+" blocked", "Address blocked automatically",
+	wpAlert("wp_auto_ban", "Web Proxy: "+ip+" blocked", "Address blocked automatically",
 		fmt.Sprintf("%s was blocked until %s: %s (web address %s).", ip, until.Format("Jan 2 15:04"), reason, host))
 }
 
@@ -82,7 +82,7 @@ func wpCertExpiryCheck(configDir string, now time.Time) {
 			continue
 		}
 		sent[key], changed = level, true
-		wpAlert("webproxy_cert", "Web Proxy: certificate expires soon", "Certificate expiring",
+		wpAlert("wp_cert_expiring", "Web Proxy: certificate expires soon", "Certificate expiring",
 			fmt.Sprintf("The certificate for %v expires on %s (%d days). ZNAS keeps trying to renew it; see Web Proxy → Domains & certs for the reason.",
 				n.Names, leaf.NotAfter.Format("Jan 2"), int(left.Hours()/24)))
 	}
@@ -96,7 +96,7 @@ func wpAlertCertFailure(names []string, failures int, errText string) {
 	if failures != 1 { // the first failure of a streak; retries are visible in the UI
 		return
 	}
-	wpAlert("webproxy_cert", "Web Proxy: certificate request failed", "Certificate request failed",
+	wpAlert("wp_cert_failed", "Web Proxy: certificate request failed", "Certificate request failed",
 		fmt.Sprintf("ZNAS could not obtain a certificate for %v: %s. It will retry automatically (after 1 h, then 2 h, 4 h…).", names, errText))
 }
 
@@ -176,7 +176,7 @@ func (g *wpIngester) observeAccess(e *webaccess.Event, c *webproxy.Config) {
 				if e.Org != "" {
 					who += " (" + e.Org + ")"
 				}
-				wpAlert("webproxy_access", "Web Proxy: "+fqdn+" opened from "+e.Country, "Access from a new country",
+				wpAlert("wp_new_country", "Web Proxy: "+fqdn+" opened from "+e.Country, "Access from a new country",
 					fmt.Sprintf("%s was opened from %s, %s for the first time, by %s using %s.", fqdn, e.City, e.Country, who, e.Client().Label()))
 			}
 		}
@@ -189,12 +189,12 @@ func (g *wpIngester) observeAccess(e *webaccess.Event, c *webproxy.Config) {
 		w.errCount[e.Host]++
 		if !w.downSent[e.Host] && w.errCount[e.Host] >= 3 && e.Time.Sub(w.downSince[e.Host]) >= 5*time.Minute {
 			w.downSent[e.Host] = true
-			wpAlert("webproxy_access", "Web Proxy: "+fqdn+" is not answering", "Web address target down",
+			wpAlert("wp_target_down", "Web Proxy: "+fqdn+" is not answering", "Web address target down",
 				fmt.Sprintf("The app behind %s has not answered since %s (%d failed requests).", fqdn, w.downSince[e.Host].Local().Format("15:04"), w.errCount[e.Host]))
 		}
 	} else if e.Decision == "allowed" && e.Status > 0 && e.Status < 500 {
 		if w.downSent[e.Host] {
-			wpAlert("webproxy_access", "Web Proxy: "+fqdn+" is back", "Web address target recovered",
+			wpAlert("wp_target_up", "Web Proxy: "+fqdn+" is back", "Web address target recovered",
 				fmt.Sprintf("The app behind %s answers again (it was down since %s).", fqdn, w.downSince[e.Host].Local().Format("15:04")))
 		}
 		delete(w.downSince, e.Host)

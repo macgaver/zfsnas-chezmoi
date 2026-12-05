@@ -177,6 +177,9 @@ func WebProxyListen(configDir string) WebProxyListenView {
 		}
 	}
 	sort.SliceStable(v.Addresses, func(i, j int) bool { return v.Addresses[i].Device < v.Addresses[j].Device })
+	if v.Interfaces == nil { // a Firewall without an internet interface: [] for the UI
+		v.Interfaces = []WebProxyListenIface{}
+	}
 	return v
 }
 

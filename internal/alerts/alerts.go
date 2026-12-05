@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"zfsnas/internal/sdn"
 	"zfsnas/internal/secret"
 )
 
@@ -50,14 +51,25 @@ const (
 	EventComposeUpdateFailure EventKey = "compose_update_failure"
 	EventInterlinkUnreachable EventKey = "interlink_unreachable"
 	EventUPSPowerChanged      EventKey = "ups_power_changed"
-	// Web Proxy (PLANS/plan-web-proxy-acme.md §6.4).
-	EventWebProxyCert   EventKey = "webproxy_cert"   // certificate renewal failed / expiring
-	EventWebProxyAccess EventKey = "webproxy_access" // auto-ban, new country, target down
-	// Firewall (SDN): gateway down/up/failover, auto-revert, safe mode.
-	EventFirewall EventKey = "firewall_events"
-	// Firewall intrusion detection: Suricata alerts at or above the chosen severity.
-	EventIDS  EventKey = "ids_alerts"
-	EventTest EventKey = "test" // always passes filter
+	// Network events (Firewall, intrusion detection, Web Proxy), one key
+	// per kind so each can be subscribed on its own.
+	EventFwGatewayDown    EventKey = "fw_gateway_down"
+	EventFwGatewayUp      EventKey = "fw_gateway_up"
+	EventFwFailover       EventKey = "fw_gateway_failover"
+	EventFwPPPoEReconnect EventKey = "fw_pppoe_reconnect"
+	EventFwAutoRevert     EventKey = "fw_auto_revert"
+	EventFwSafeMode       EventKey = "fw_safe_mode"
+	EventIDSHigh          EventKey = "ids_high"
+	EventIDSMedium        EventKey = "ids_medium"
+	EventIDSLow           EventKey = "ids_low"
+	EventWPCertFailed     EventKey = "wp_cert_failed"
+	EventWPCertExpiring   EventKey = "wp_cert_expiring"
+	EventWPAutoBan        EventKey = "wp_auto_ban"
+	EventWPNewCountry     EventKey = "wp_new_country"
+	EventWPTargetDown     EventKey = "wp_target_down"
+	EventWPTargetUp       EventKey = "wp_target_up"
+	EventWP2FAFailed      EventKey = "wp_2fa_failed"
+	EventTest             EventKey = "test" // always passes filter
 )
 
 // matchesEvent reports whether the event key is enabled in the given EventConfig.
@@ -108,16 +120,40 @@ func matchesEvent(key EventKey, ev EventConfig) bool {
 		return ev.ComposeUpdateFailure
 	case EventInterlinkUnreachable:
 		return ev.InterlinkUnreachable
-	case EventFirewall:
-		return ev.FirewallEvents
-	case EventIDS:
-		return ev.IDSAlerts
+	case EventFwGatewayDown:
+		return ev.FwGatewayDown
+	case EventFwGatewayUp:
+		return ev.FwGatewayUp
+	case EventFwFailover:
+		return ev.FwFailover
+	case EventFwPPPoEReconnect:
+		return ev.FwPPPoEReconnect
+	case EventFwAutoRevert:
+		return ev.FwAutoRevert
+	case EventFwSafeMode:
+		return ev.FwSafeMode
+	case EventIDSHigh:
+		return ev.IDSHigh
+	case EventIDSMedium:
+		return ev.IDSMedium
+	case EventIDSLow:
+		return ev.IDSLow
 	case EventUPSPowerChanged:
 		return ev.UPSPowerChanged
-	case EventWebProxyCert:
-		return ev.WebProxyCert
-	case EventWebProxyAccess:
-		return ev.WebProxyAccess
+	case EventWPCertFailed:
+		return ev.WPCertFailed
+	case EventWPCertExpiring:
+		return ev.WPCertExpiring
+	case EventWPAutoBan:
+		return ev.WPAutoBan
+	case EventWPNewCountry:
+		return ev.WPNewCountry
+	case EventWPTargetDown:
+		return ev.WPTargetDown
+	case EventWPTargetUp:
+		return ev.WPTargetUp
+	case EventWP2FAFailed:
+		return ev.WP2FAFailed
 	}
 	return false
 }
@@ -163,10 +199,34 @@ type EventConfig struct {
 	PoolActions          bool `json:"pool_actions"`
 	InterlinkUnreachable bool `json:"interlink_unreachable"`
 	UPSPowerChanged      bool `json:"ups_power_changed"`
-	FirewallEvents       bool `json:"firewall_events"`
-	IDSAlerts            bool `json:"ids_alerts"`
-	WebProxyCert         bool `json:"webproxy_cert"`
-	WebProxyAccess       bool `json:"webproxy_access"`
+
+	// Network events (shown only when the Firewall or the Web Proxy is on).
+	FwGatewayDown    bool `json:"fw_gateway_down"`
+	FwGatewayUp      bool `json:"fw_gateway_up"`
+	FwFailover       bool `json:"fw_gateway_failover"`
+	FwPPPoEReconnect bool `json:"fw_pppoe_reconnect"`
+	FwAutoRevert     bool `json:"fw_auto_revert"`
+	FwSafeMode       bool `json:"fw_safe_mode"`
+	IDSHigh          bool `json:"ids_high"`
+	IDSMedium        bool `json:"ids_medium"`
+	IDSLow           bool `json:"ids_low"`
+	WPCertFailed     bool `json:"wp_cert_failed"`
+	WPCertExpiring   bool `json:"wp_cert_expiring"`
+	WPAutoBan        bool `json:"wp_auto_ban"`
+	WPNewCountry     bool `json:"wp_new_country"`
+	WPTargetDown     bool `json:"wp_target_down"`
+	WPTargetUp       bool `json:"wp_target_up"`
+	WP2FAFailed      bool `json:"wp_2fa_failed"`
+	// NetEventsV is 1 once the network events above are in use. 0 means a
+	// file written before them: Load turns the four old grouped flags below
+	// into the per-event ones.
+	NetEventsV int `json:"net_events_v"`
+	// Old grouped flags, read for that conversion only (nil: not in the
+	// file, i.e. the old default, on).
+	LegacyFirewall *bool `json:"firewall_events,omitempty"`
+	LegacyIDS      *bool `json:"ids_alerts,omitempty"`
+	LegacyWPCert   *bool `json:"webproxy_cert,omitempty"`
+	LegacyWPAccess *bool `json:"webproxy_access,omitempty"`
 
 	// Virtualization events — only meaningful when the optional LXD/Incus
 	// feature is installed. Hidden in the UI on servers without it but kept
@@ -281,11 +341,63 @@ func defaultEventConfig() EventConfig {
 		SnapshotFailure:      true,
 		ReplicationFailure:   true,
 		InterlinkUnreachable: true,
-		FirewallEvents:       true,
-		IDSAlerts:            true,
-		WebProxyCert:         true,
-		WebProxyAccess:       true,
+		// Network events: everything except medium/low IDS alerts.
+		FwGatewayDown:    true,
+		FwGatewayUp:      true,
+		FwFailover:       true,
+		FwPPPoEReconnect: true,
+		FwAutoRevert:     true,
+		FwSafeMode:       true,
+		IDSHigh:          true,
+		WPCertFailed:     true,
+		WPCertExpiring:   true,
+		WPAutoBan:        true,
+		WPNewCountry:     true,
+		WPTargetDown:     true,
+		WPTargetUp:       true,
+		WP2FAFailed:      true,
 	}
+}
+
+// legacyIDSLevel is the old firewall setting for intrusion-detection
+// notifications (0 none, 1 high, 2 medium and high, 3 all), which the old
+// IDS flag depended on.
+var legacyIDSLevel = func() int {
+	c, err := sdn.Store{Dir: configDir}.LoadConfirmed()
+	if err != nil || !c.IDS.Enabled {
+		return 0
+	}
+	return c.IDS.AlertSeverity
+}
+
+// migrateNetEvents turns the old grouped network flags of a target into the
+// per-event ones. Reports whether anything changed.
+func migrateNetEvents(ev *EventConfig) bool {
+	if ev.NetEventsV >= 1 {
+		return false
+	}
+	// An old flag missing from the file had the old default: on.
+	on := func(b *bool) bool { return b == nil || *b }
+	fw := on(ev.LegacyFirewall)
+	ev.FwGatewayDown, ev.FwGatewayUp, ev.FwFailover = fw, fw, fw
+	ev.FwPPPoEReconnect, ev.FwAutoRevert, ev.FwSafeMode = fw, fw, fw
+	level := 0
+	if on(ev.LegacyIDS) {
+		level = legacyIDSLevel()
+	}
+	ev.IDSHigh, ev.IDSMedium, ev.IDSLow = level >= 1, level >= 2, level >= 3
+	cert := on(ev.LegacyWPCert)
+	ev.WPCertFailed, ev.WPCertExpiring = cert, cert
+	acc := on(ev.LegacyWPAccess)
+	ev.WPAutoBan, ev.WPNewCountry, ev.WPTargetDown, ev.WPTargetUp, ev.WP2FAFailed = acc, acc, acc, acc, acc
+	ev.LegacyFirewall, ev.LegacyIDS, ev.LegacyWPCert, ev.LegacyWPAccess = nil, nil, nil, nil
+	ev.NetEventsV = 1
+	return true
+}
+
+func (cfg *AlertConfig) targetEvents() []*EventConfig {
+	return []*EventConfig{&cfg.Email.Events, &cfg.Ntfy.Events, &cfg.Gotify.Events,
+		&cfg.Pushover.Events, &cfg.Syslog.Events, &cfg.WebSocket.Events}
 }
 
 func defaultConfig() *AlertConfig {
@@ -312,7 +424,11 @@ func Load() (*AlertConfig, error) {
 	mu.RUnlock()
 
 	if os.IsNotExist(err) {
-		return defaultConfig(), nil
+		cfg := defaultConfig()
+		for _, ev := range cfg.targetEvents() {
+			ev.NetEventsV = 1
+		}
+		return cfg, nil
 	}
 	if err != nil {
 		return nil, err
@@ -337,7 +453,11 @@ func Load() (*AlertConfig, error) {
 		cfg := defaultConfig()
 		cfg.Email.SMTP = legacy.SMTP
 		cfg.Email.To = legacy.To
+		for _, ev := range cfg.targetEvents() {
+			ev.NetEventsV = 1
+		}
 		cfg.Email.Events = legacy.Events
+		migrateNetEvents(&cfg.Email.Events)
 		cfg.Email.Enabled = legacy.SMTP.Host != ""
 		if smtpKey != nil && secret.IsEncrypted(cfg.Email.SMTP.Password) {
 			if plain, decErr := secret.Decrypt(smtpKey, cfg.Email.SMTP.Password); decErr == nil {
@@ -358,6 +478,17 @@ func Load() (*AlertConfig, error) {
 			cfg.Email.SMTP.Password = plain
 		}
 	}
+	migrated := false
+	for _, ev := range cfg.targetEvents() {
+		if migrateNetEvents(ev) {
+			migrated = true
+		}
+	}
+	if migrated {
+		if err := Save(cfg); err != nil {
+			log.Printf("[alerts] saving converted network events: %v", err)
+		}
+	}
 	return cfg, nil
 }
 
@@ -367,6 +498,10 @@ func Save(cfg *AlertConfig) error {
 	defer mu.Unlock()
 
 	toWrite := *cfg
+	// What is saved is in the per-event format (the UI and Load both write it).
+	for _, ev := range toWrite.targetEvents() {
+		ev.NetEventsV = 1
+	}
 	if smtpKey != nil && toWrite.Email.SMTP.Password != "" && !secret.IsEncrypted(toWrite.Email.SMTP.Password) {
 		enc, err := secret.Encrypt(smtpKey, toWrite.Email.SMTP.Password)
 		if err != nil {

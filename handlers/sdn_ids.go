@@ -234,8 +234,9 @@ func HandleSDNHostInfo(appCfg *config.AppConfig) http.HandlerFunc {
 }
 
 // sdnIDSNotifier decides which alerts become ZNAS notifications: severity
-// at or above the chosen level, once per signature and source an hour, and
-// at most 20 an hour in all.
+// at or above the given level, once per signature and source an hour, and
+// at most 20 an hour in all. Which severities are wanted is chosen per
+// notification target (ids_high / ids_medium / ids_low).
 type sdnIDSNotifier struct {
 	mu     sync.Mutex
 	seen   map[string]time.Time
@@ -277,16 +278,18 @@ func StartSDNIDSAlerts(appCfg *config.AppConfig) {
 	var mu sync.Mutex
 	level, loaded := 0, time.Time{}
 	var cfg *sdn.Config
+	var subs *alerts.AlertConfig // notification targets, re-read with cfg
 	n := &sdnIDSNotifier{}
 	system.SDNIDSOnAlert = func(e ids.Event) {
 		mu.Lock()
 		if time.Since(loaded) > time.Minute {
 			level, loaded, cfg = 0, time.Now(), nil
+			subs, _ = alerts.Load()
 			if c, err := sdnStoreFor(appCfg).LoadConfirmed(); err == nil && c.IDS.Enabled {
-				level, cfg = c.IDS.AlertSeverity, c
+				level, cfg = 3, c
 			}
 		}
-		lv, c := level, cfg
+		lv, c, ac := level, cfg, subs
 		mu.Unlock()
 		// A probe of a closed port from the Internet: the firewall dropped it — no notification.
 		if c != nil {
@@ -299,6 +302,14 @@ func StartSDNIDSAlerts(appCfg *config.AppConfig) {
 			if _, open := sdnIDSClassify(c, sdnEnvFor(appCfg), ifaceID, e.InIface, e.Src, e.Dst, e.Proto, []int{e.DstPort}); !open {
 				return
 			}
+		}
+		key := map[int]alerts.EventKey{1: alerts.EventIDSHigh, 2: alerts.EventIDSMedium, 3: alerts.EventIDSLow}[e.Severity]
+		if key == "" || lv == 0 {
+			return
+		}
+		// Nobody subscribed to this severity: skip before it uses the hourly budget.
+		if ac == nil || !alerts.AnyTargetWants(ac, key) {
+			return
 		}
 		if !n.want(e, lv, time.Now()) {
 			return
@@ -313,7 +324,7 @@ func StartSDNIDSAlerts(appCfg *config.AppConfig) {
 		body := fmt.Sprintf("%s (signature %d, %s severity)\n%s:%d → %s:%d %s on %s at %s.\nCategory: %s",
 			e.Signature, e.SID, sev, behind(e.Src, e.SrcInside), e.SrcPort, behind(e.Dst, e.DstInside), e.DstPort, e.Proto, e.InIface, e.Time.Local().Format("15:04:05"), e.Category)
 		go func() {
-			if err := alerts.Send(alerts.EventIDS, "IDS: "+e.Signature, "Firewall IDS Alert", body); err != nil {
+			if err := alerts.Send(key, "IDS: "+e.Signature, "Firewall IDS Alert", body); err != nil {
 				log.Printf("[alerts] ids: %v", err)
 			}
 		}()

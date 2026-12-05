@@ -8,13 +8,55 @@ import (
 // an address collecting BanFailedLogins failed logins (401) or BanErrors
 // refused/not-found answers (401/403/404) is banned: BanFirst, doubling on
 // each repeat, at most BanMax. Home-network addresses are never banned.
+// These are the defaults; Web Proxy settings can change them (BanRules).
 const (
 	BanWindow       = 10 * time.Minute
 	BanFailedLogins = 10
 	BanErrors       = 50
 	BanFirst        = time.Hour
 	BanMax          = 7 * 24 * time.Hour
+	// BanForever is how long "until lifted by hand" lasts (about a year).
+	BanForever = 52 * 7 * 24 * time.Hour
 )
+
+// BanRules are the thresholds and durations of automatic blocking.
+type BanRules struct {
+	Logins     int           // failed logins within BanWindow
+	Errors     int           // refused or missing pages within BanWindow
+	First      time.Duration // first block; BanForever = until lifted by hand
+	Max        time.Duration // longest block when doubling
+	NoDoubling bool          // every block lasts First
+}
+
+// DefaultBanRules are the rules when nothing is set.
+func DefaultBanRules() BanRules {
+	return BanRules{Logins: BanFailedLogins, Errors: BanErrors, First: BanFirst, Max: BanMax}
+}
+
+// Duration of the n-th block under these rules.
+func (r BanRules) Duration(n int) time.Duration {
+	d := r.First
+	if d <= 0 {
+		d = BanFirst
+	}
+	if d >= BanForever {
+		return BanForever
+	}
+	max := r.Max
+	if max < d {
+		max = d
+	}
+	if r.NoDoubling {
+		return d
+	}
+	for i := 1; i < n && d < max; i++ {
+		d *= 2
+	}
+	if d > max {
+		d = max
+	}
+	return d
+}
 
 // Ban is one blocked address.
 type Ban struct {
@@ -27,17 +69,8 @@ type Ban struct {
 	Manual bool      `json:"manual,omitempty"`
 }
 
-// BanDuration for the n-th ban.
-func BanDuration(n int) time.Duration {
-	d := BanFirst
-	for i := 1; i < n && d < BanMax; i++ {
-		d *= 2
-	}
-	if d > BanMax {
-		d = BanMax
-	}
-	return d
-}
+// BanDuration for the n-th ban under the default rules.
+func BanDuration(n int) time.Duration { return DefaultBanRules().Duration(n) }
 
 type banWindow struct {
 	start          time.Time
@@ -51,9 +84,21 @@ type BanWatch struct {
 
 func NewBanWatch() *BanWatch { return &BanWatch{win: map[string]*banWindow{}} }
 
-// Observe counts an event and reports whether it crosses a threshold, with
-// the reason. Callers then record the Ban (with its doubling) and apply it.
+// Observe is ObserveWith the default rules.
 func (b *BanWatch) Observe(e *Event) (ban bool, reason string) {
+	return b.ObserveWith(e, DefaultBanRules())
+}
+
+// ObserveWith counts an event and reports whether it crosses a threshold of
+// r, with the reason. Callers then record the Ban (with its doubling) and
+// apply it.
+func (b *BanWatch) ObserveWith(e *Event, r BanRules) (ban bool, reason string) {
+	if r.Logins <= 0 {
+		r.Logins = BanFailedLogins
+	}
+	if r.Errors <= 0 {
+		r.Errors = BanErrors
+	}
 	if e.Local || e.Decision == "banned" {
 		return false, ""
 	}
@@ -76,10 +121,10 @@ func (b *BanWatch) Observe(e *Event) (ban bool, reason string) {
 	}
 	w.errors++
 	switch {
-	case w.failed >= BanFailedLogins:
+	case w.failed >= r.Logins:
 		delete(b.win, k)
 		return true, "repeated failed logins"
-	case w.errors >= BanErrors:
+	case w.errors >= r.Errors:
 		delete(b.win, k)
 		return true, "probing (many refused or missing pages)"
 	}

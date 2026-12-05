@@ -83,7 +83,7 @@ func runSDNOneShot(configDir string, boot bool, revertTarget string, revertDelay
 		Text: "Firewall change rolled back automatically: " + details})
 	audit.Log(audit.Entry{User: "system", Role: "system", Action: audit.ActionSDNAutoRevert, Target: "firewall", Result: res, Details: details})
 	// This process exits right after: wait for delivery (bounded).
-	if _, _, aerr := alerts.SendSync(alerts.EventFirewall, "Firewall change auto-reverted", "Firewall Auto-Revert",
+	if _, _, aerr := alerts.SendSync(alerts.EventFwAutoRevert, "Firewall change auto-reverted", "Firewall Auto-Revert",
 		"A firewall change was not confirmed within the countdown and was rolled back. "+details, 20*time.Second); aerr != nil {
 		log.Printf("[sdn] revert alert: %v", aerr)
 	}

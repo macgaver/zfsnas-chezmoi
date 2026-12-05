@@ -313,6 +313,7 @@
     const r = await api('GET', '/api/sdn/status');
     status = r.ok ? r.data : null;
     window._sdnEnabled = !!(status && status.enabled);
+    if (typeof window._applyNetEventsVisibility === 'function') window._applyNetEventsVisibility();
     // interface names may have changed (Apply, revert, restore)
     if (typeof window._loadIfNames === 'function') window._loadIfNames();
     if (typeof window._sdnFwdReset === 'function') window._sdnFwdReset();

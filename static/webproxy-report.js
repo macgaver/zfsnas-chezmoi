@@ -76,13 +76,14 @@
       H.api('GET', '/api/webproxy/report/summary?' + qs()),
       H.api('GET', '/api/webproxy/report/visits?' + qs({ q: R.q, offset: R.offset, limit: 50 })),
       H.api('GET', '/api/webproxy/status'),
-      H.api('GET', '/api/webproxy/bans'),
+      H.api('GET', '/api/webproxy/bans?ended=7'),
       loadLand(),
     ]);
     if (s.ok) R.sum = s.data;
     if (v.ok) R.visits = v.data;
     if (st.ok) R.hosts = (st.data.config.hosts || []).map(h => ({ value: h.id, label: h.fqdn }));
-    if (b.ok) R.bans = b.data || [];
+    if (st.ok) R.settings = st.data.config.settings || {};
+    if (b.ok) { R.bans = (b.data && b.data.active) || []; R.ended = (b.data && b.data.ended) || []; }
   }
 
   // ── render ──────────────────────────────────────────────────────────────
@@ -150,18 +151,43 @@
     }
     return h;
   }
+  // "Today 14:05" / "Thu 09:12" for the ended blocks.
+  function fmtWhen(t) {
+    const d = new Date(t), now = new Date();
+    const hm = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === now.toDateString() ? 'today ' + hm : d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + hm;
+  }
+  // The automatic-blocking rule as set in the Web Proxy settings.
+  function autoBlockText() {
+    const s = R.settings || {};
+    if (s.auto_block_off) return 'Automatic blocking is <b>off</b> (Web Proxy settings, gear). Only the addresses you block by hand are blocked.';
+    const dur = m => m === -1 ? 'until lifted by hand' : m % 1440 === 0 ? (m / 1440) + (m === 1440 ? ' day' : ' days') : m % 60 === 0 ? (m / 60) + (m === 60 ? ' hour' : ' hours') : m + ' minutes';
+    const first = s.block_minutes || 60, max = s.block_max_minutes || 10080;
+    let t = `An address reaching an internet web address with <b>${s.block_logins || 10} failed logins</b> or <b>${s.block_errors || 50} refused or missing pages</b> within 10 minutes is blocked `;
+    if (first === -1) t += '<b>until you lift the block</b>.';
+    else if (s.block_no_doubling || max <= first) t += `for <b>${dur(first)}</b>.`;
+    else t += `for <b>${dur(first)}</b>, twice as long on each repeat (up to ${dur(max)}).`;
+    return t + ' Home-network addresses are never blocked automatically. Change these rules in the Web Proxy settings (gear).';
+  }
   function blockedTab() {
     const admin = H.isAdmin();
     let h = '<div class="wp-steps" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">';
     h += topTable('decision', 'Why requests were refused', k => H.E(decName(k)));
     h += `<div class="fw-card"><div class="fw-card-h">${H.icon('shield', 15)}<span class="fw-name">Blocked addresses</span>
-      ${H.info('Automatic blocking', 'An address reaching an internet web address with <b>10 failed logins</b> or <b>50 refused or missing pages</b> within 10 minutes is blocked for 1 hour, then 2, 4, 8… hours on repeat (up to 7 days). Home-network addresses are never blocked automatically.')}</div>
+      ${H.info('Automatic blocking', autoBlockText())}</div>
+      <div class="wp-sub" style="margin-top:4px">${R.settings && R.settings.auto_block_off ? 'Automatic blocking is <b>off</b>.' : 'Automatic blocking is on.'} Change it in the Web Proxy settings (gear).</div>
       ${admin ? `<div style="display:flex;gap:6px;margin-top:8px"><input type="text" id="wpr-banip" placeholder="Block an address: 203.0.113.9" style="flex:1"><button class="fw-btn" id="wpr-ban">Block</button></div>` : ''}
       <table class="fw-table fw-dense" style="margin-top:8px"><tbody>
       ${(R.bans || []).length ? R.bans.map(b => `<tr><td class="fw-mono">${H.E(b.ip)}</td><td style="white-space:normal">${H.E(b.reason)}${b.count > 1 ? ` <span class="wp-sub">(${b.count}× )</span>` : ''}</td>
-        <td>${b.manual ? 'until lifted' : 'until ' + H.E(new Date(b.until).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))}</td>
+        <td>${b.manual || new Date(b.until) - Date.now() > 300 * 86400000 ? 'until lifted' : 'until ' + H.E(fmtWhen(b.until))}</td>
         <td>${admin ? `<button class="fw-icon-btn" data-unban="${H.E(b.ip)}" title="Unblock">${H.icon('x', 12)}</button>` : ''}</td></tr>`).join('') : '<tr><td class="fw-empty">No address is blocked right now.</td></tr>'}
-      </tbody></table></div>`;
+      </tbody></table>
+      ${(R.ended || []).length ? `<div class="wp-sub" style="margin-top:12px;font-weight:600">Ended in the last 7 days</div>
+      <table class="fw-table fw-dense" style="margin-top:4px"><tbody>
+      ${R.ended.map(b => `<tr><td class="fw-mono">${H.E(b.ip)}</td><td style="white-space:normal">${H.E(b.reason)}${b.count > 1 ? ` <span class="wp-sub">(${b.count}× )</span>` : ''}</td>
+        <td class="wp-sub" title="Blocked ${H.E(new Date(b.at).toLocaleString())}">ended ${H.E(fmtWhen(b.until))}</td>
+        <td>${admin ? `<button class="fw-icon-btn" data-reban="${H.E(b.ip)}" title="Block again (until lifted by hand)">${H.icon('shield', 12)}</button>` : ''}</td></tr>`).join('')}
+      </tbody></table>` : ''}</div>`;
     h += topTable('net', 'Kinds of networks', k => H.E(netName(k)));
     h += '</div>';
     return h;
@@ -219,6 +245,11 @@
       if (!r.ok) { H.toast((r.data && r.data.error) || 'Failed', 'error'); return; }
       H.toast(ip + ' blocked (applied within 15 seconds)', 'success'); refresh();
     };
+    el.querySelectorAll('[data-reban]').forEach(b => b.onclick = async () => {
+      const r = await H.api('POST', '/api/webproxy/bans', { ip: b.dataset.reban, reason: 'blocked again by hand' });
+      if (!r.ok) H.toast((r.data && r.data.error) || 'Could not block', 'error');
+      await refresh();
+    });
     el.querySelectorAll('[data-unban]').forEach(b => b.onclick = async () => {
       await H.api('DELETE', '/api/webproxy/bans/' + encodeURIComponent(b.dataset.unban));
       H.toast(b.dataset.unban + ' unblocked', 'success'); refresh();

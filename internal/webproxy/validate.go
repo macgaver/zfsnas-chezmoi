@@ -310,6 +310,18 @@ func Validate(c *Config) error {
 	if c.Settings.RetentionDays < 7 || c.Settings.RetentionDays > 730 {
 		add("settings.retention_days", "keep logs between 7 and 730 days")
 	}
+	if s := c.Settings; s.BlockLogins != 0 && (s.BlockLogins < 3 || s.BlockLogins > 1000) {
+		add("settings.block_logins", "failed logins before blocking: 3 to 1000")
+	}
+	if s := c.Settings; s.BlockErrors != 0 && (s.BlockErrors < 10 || s.BlockErrors > 10000) {
+		add("settings.block_errors", "refused or missing pages before blocking: 10 to 10000")
+	}
+	if m := c.Settings.BlockMinutes; m != 0 && m != BlockUntilLifted && (m < 5 || m > 366*24*60) {
+		add("settings.block_minutes", "block for 5 minutes to 1 year, or until lifted by hand")
+	}
+	if m := c.Settings.BlockMaxMinutes; m != 0 && (m < 5 || m > 366*24*60) {
+		add("settings.block_max_minutes", "longest block: 5 minutes to 1 year")
+	}
 	if len(errs) > 0 {
 		return errs
 	}

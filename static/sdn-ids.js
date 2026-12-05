@@ -175,8 +175,8 @@
           <div class="fw-note">${s.interfaces.length ? 'Chosen by you' : 'Every WAN interface (default)'}${nets.length ? ', plus VMs &amp; Containers network' + (nets.length > 1 ? 's' : '') : ''}.</div>
           ${admin ? `<div class="fw-card-actions"><button class="fw-icon-btn" id="fw-ids-if">${F.icon('pencil', 12)}Choose</button></div>` : ''}</div>
         <div class="fw-card"><div class="fw-card-h">${F.icon('bell', 15)}<span class="fw-name">Notifications</span></div>
-          <div style="font-size:12.5px;color:var(--text-2)">Send a ZNAS alert for IDS alerts of this severity or higher (Settings → Alerts → “Firewall intrusion detection”).</div>
-          <div id="fw-ids-sev" style="margin-top:8px"></div></div>
+          <div style="font-size:12.5px;color:var(--text-2)">Which severities send a ZNAS notification is chosen for each channel (e-mail, ntfy, …) in Settings → Notifications → Network Event Subscriptions.</div>
+          ${admin ? `<button class="fw-icon-btn" id="fw-ids-notif" style="margin-top:8px">${F.icon('bell', 12)}Open notification settings</button>` : ''}</div>
         <div class="fw-card"><div class="fw-card-h">${F.icon('refresh', 15)}<span class="fw-name">Rules</span></div>
           <div style="font-size:12.5px;color:var(--text-2)">${F.E(upd)}</div>
           <div class="fw-note">Updated every day from the free sets below.</div>
@@ -207,11 +207,17 @@
     };
     const en = root.querySelector('#fw-ids-en');
     if (en) F.seg(en, [['off', 'Off'], ['on', 'On']], s.enabled ? 'on' : 'off', v => F.saveDraft(n => { n.ids = n.ids || {}; n.ids.enabled = v === 'on'; }));
-    const sev = root.querySelector('#fw-ids-sev');
-    if (sev) {
-      if (F.isAdmin()) F.seg(sev, [['0', 'Never'], ['1', 'High'], ['2', 'Medium+'], ['3', 'All']], String(s.alert_severity || 0), v => F.saveDraft(n => { n.ids.alert_severity = Number(v); }));
-      else sev.innerHTML = `<span class="fw-badge none">${['never', 'high', 'medium and high', 'all'][s.alert_severity || 0]}</span>`;
-    }
+    const notif = root.querySelector('#fw-ids-notif');
+    if (notif) notif.onclick = () => {
+      showPage('settings');
+      setTimeout(() => {
+        switchSettingsTab('notifications');
+        // open the e-mail channel's Network Event Subscriptions
+        const body = document.getElementById('al-em-net-events-body');
+        if (body && body.style.display === 'none') toggleNetEventSubs('em');
+        body?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }, 100);
+    };
     root.querySelectorAll('[data-src]').forEach(cb => cb.onchange = () => F.saveDraft(n => {
       const set = new Set(n.ids.sources || []);
       cb.checked ? set.add(cb.dataset.src) : set.delete(cb.dataset.src);

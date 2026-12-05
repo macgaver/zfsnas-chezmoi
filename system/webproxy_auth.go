@@ -478,14 +478,14 @@ func WebProxyLoginEvent(configDir string, e WPLoginEvent) {
 			user = "?"
 		}
 		ev := &webaccess.Event{Time: e.Time, IP: e.IP, Host: e.Host, Status: 401, User: user, Local: e.Local, Decision: "login"}
-		wpIng.mu.Lock()
-		ban, why := false, ""
-		if wpIng.bans != nil {
-			ban, why = wpIng.bans.Observe(ev)
-		}
-		wpIng.mu.Unlock()
-		if ban {
-			if c, err := webproxy.Load(configDir); err == nil {
+		if c, err := webproxy.Load(configDir); err == nil && !c.Settings.AutoBlockOff {
+			wpIng.mu.Lock()
+			ban, why := false, ""
+			if wpIng.bans != nil {
+				ban, why = wpIng.bans.ObserveWith(ev, WebProxyBanRules(c.Settings))
+			}
+			wpIng.mu.Unlock()
+			if ban {
 				if h := c.HostByID(e.Host); h != nil && h.Group != webproxy.GroupHome {
 					go WebProxyBan(configDir, e.IP, why, e.Host, false)
 				}
@@ -524,7 +524,7 @@ func wpAlertBad2FA(configDir string, e WPLoginEvent) {
 			fqdn = h.FQDN
 		}
 	}
-	wpAlert("webproxy_access", "Web Proxy: right password, wrong 2FA code for "+e.User, "Wrong 2FA code after a correct password",
+	wpAlert("wp_2fa_failed", "Web Proxy: right password, wrong 2FA code for "+e.User, "Wrong 2FA code after a correct password",
 		fmt.Sprintf("Someone signed in to %s as %s with the correct password but gave a wrong two-step code, from %s. If it was not %s, the password is probably known to someone else: change it.", fqdn, e.User, where, e.User))
 }
 

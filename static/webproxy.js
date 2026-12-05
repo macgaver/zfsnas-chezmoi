@@ -506,6 +506,7 @@
   async function wpRefreshFeature() {
     const r = await loadStatus();
     window._wpEnabled = !!(r.ok && status && status.config && status.config.enabled);
+    if (typeof window._applyNetEventsVisibility === 'function') window._applyNetEventsVisibility();
     const nav = document.getElementById('nav-wp-section');
     if (nav) nav.style.display = window._wpEnabled ? '' : 'none';
     renderOptFeatRow(r.ok);
@@ -713,6 +714,9 @@
   function settingsDialog() {
     const c = cfg(), s = c.settings || {}, cont = status.container || {}, st = status.state || {};
     let autoUpd = !s.no_auto_update, digest = !!s.weekly_digest, keepQ = !!s.keep_query;
+    // Automatic blocking (0 in the config = the default).
+    let ab = !s.auto_block_off, abDouble = !s.block_no_doubling;
+    let abFirst = String(s.block_minutes || 60), abMax = String(s.block_max_minutes || 10080);
     const upd = st.updated_at && !st.updated_at.startsWith('0001')
       ? `Last update ${E(new Date(st.updated_at).toLocaleString())}${st.update_summary ? ' · ' + E(st.update_summary) : ''}`
       : 'Not updated by ZNAS yet';
@@ -727,14 +731,27 @@
         <button class="fw-btn" id="wps-upd-now" ${cont.running ? '' : 'disabled'}>${icon('download', 13)}Update now</button></div>
       <div class="wp-set-row"><div id="wps-auto"></div><div class="wp-set-t">${lab('Nightly update of nginx', 'Nightly update', 'Every night between 3 and 6 a.m., ZNAS updates nginx and the other packages of the proxy container (for example OpenSSL) from Debian stable, checks the configuration and reloads nginx. Web addresses keep answering during the update. Security fixes are also installed automatically by Debian even when this is off.')}
           <div class="wp-sub">${upd}</div>${st.update_error ? `<div class="wp-hint bad" style="align-items:flex-start">${icon('alert-triangle', 12)}<span>${E(st.update_error)}</span></div>` : ''}</div></div>
+      <div class="wp-k" style="margin:16px 0 2px;display:flex;align-items:center;gap:6px">Automatic blocking ${info('Automatic blocking', 'Blocks an address from the internet that keeps failing to sign in or keeps asking for pages that are refused or do not exist (scanners looking for weak spots). It only watches web addresses open beyond your home network, and never blocks home-network addresses. Blocked addresses appear in <b>Access report → Blocked</b>, where you can lift a block early. Changes apply to new blocks; current ones keep their end time.')}</div>
+      <div class="wp-set-row"><div id="wps-ab"></div><div class="wp-set-t"><div style="font-size:13px;font-weight:600">Block probing and password guessing</div>
+        <div class="wp-sub">Off: nothing is blocked automatically (blocks you add by hand still apply).</div></div></div>
+      <div id="wps-ab-opts">
+        <div class="fw-row2" style="margin:4px 0 2px">
+          <div class="fw-field" style="margin:0">${lab('Failed logins', 'Failed logins', 'Wrong user name or password (Basic Auth or Login Screen) from one address on one web address within 10 minutes. 3 to 1000; default 10.')}<input type="number" id="wps-ab-logins" min="3" max="1000" value="${s.block_logins || 10}"></div>
+          <div class="fw-field" style="margin:0">${lab('Refused or missing pages', 'Refused or missing pages', 'Answers 401, 403 or 404 to one address on one web address within 10 minutes: typical of scanners trying known paths. 10 to 10000; default 50. Raise it if an app of yours shows many missing pages to normal visitors.')}<input type="number" id="wps-ab-errors" min="10" max="10000" value="${s.block_errors || 50}"></div></div>
+        <div class="wp-sub" style="margin:2px 0 6px">within 10 minutes, whichever comes first</div>
+        <div class="fw-row2" style="margin:4px 0 2px">
+          <div class="fw-field" style="margin:0">${lab('Block for', 'Block for', 'How long the first block of an address lasts. “Until lifted by hand” keeps it until you remove it in Access report → Blocked.')}<div id="wps-ab-first"></div></div>
+          <div class="fw-field" style="margin:0" id="wps-ab-maxf">${lab('Longest block', 'Longest block', 'With doubling on, an address blocked again gets twice as long each time (1 h, 2 h, 4 h…) up to this.')}<div id="wps-ab-max"></div></div></div>
+        <div class="wp-set-row"><div id="wps-ab-dbl"></div><div class="wp-set-t"><div style="font-size:13px">Double the time for each repeat</div><div class="wp-sub">Repeats are counted over the last 30 days.</div></div></div>
+      </div>
       <div class="wp-k" style="margin:16px 0 2px">Access logs</div>
       <div class="wp-set-row"><div class="wp-set-t"><div style="font-size:13px">Stored in ${E(s.stats_dir || 'memory only (lost at restart)')}</div></div>
         <button class="fw-btn" id="wps-pool">${icon('database', 13)}Change pool</button></div>
       <div class="wp-set-row"><div class="wp-set-t">${lab('Keep detailed logs (days)', 'Retention', 'How long the detailed request logs and visits are kept, 7 to 730 days. Daily summaries for the charts are kept 2 years.')}</div>
         <input type="number" id="wps-ret" min="7" max="730" value="${s.retention_days || 90}" style="width:90px"></div>
       <div class="wp-set-row"><div id="wps-kq"></div><div class="wp-set-t">${lab('Keep full addresses in logs', 'Query strings', 'Off (recommended): only the path of each request is logged, e.g. <b>/api/assets</b>. On: the full address including what follows “?”, which can contain search terms or access tokens.')}</div></div>
-      <div class="wp-set-row"><div id="wps-digest"></div><div class="wp-set-t">${lab(icon('mail', 13) + ' Weekly summary by e-mail', 'Weekly summary by e-mail', 'Every Monday morning, an <b>e-mail</b> with the summary of the last 7 days (requests, visitors, places, networks, devices, proxy users, blocked addresses, certificates) is sent to the e-mail recipients set in <b>Settings → Alerts → Email</b>. It is not sent to the other notification channels (ntfy, Gotify, Pushover, syslog). <b>Send now</b> e-mails the summary of the last 7 days right away.')}
-          <div class="wp-sub" id="wps-mailst">${status.email_ready ? 'Sent to the e-mail recipients of Settings → Alerts' : 'E-mail is not set up yet: Settings → Alerts → Email'}</div></div>
+      <div class="wp-set-row"><div id="wps-digest"></div><div class="wp-set-t">${lab(icon('mail', 13) + ' Weekly summary by e-mail', 'Weekly summary by e-mail', 'Every Monday morning, an <b>e-mail</b> with the summary of the last 7 days (requests, visitors, places, networks, devices, proxy users, blocked addresses, certificates) is sent to the e-mail recipients set in <b>Settings → Notifications → Email</b>. It is not sent to the other notification channels (ntfy, Gotify, Pushover, syslog). <b>Send now</b> e-mails the summary of the last 7 days right away.')}
+          <div class="wp-sub" id="wps-mailst">${status.email_ready ? 'Sent to the e-mail recipients of Settings → Notifications' : 'E-mail is not set up yet: Settings → Notifications → Email'}</div></div>
         <button class="fw-btn" id="wps-digest-now" ${status.email_ready ? '' : 'disabled'} title="E-mail the summary of the last 7 days now">${icon('mail', 13)}Send now</button></div>
       <div class="wp-k" style="margin:16px 0 2px;display:flex;align-items:center;gap:6px">Local DNS ${info('Local DNS', 'Devices at home then reach the web addresses directly through this server, instead of going out to your public address and back (which many routers do not allow). The Firewall’s DNS server answers each web address with this server’s address on the network that asks. The list follows your web addresses automatically. Ports 80 and 443 of the chosen addresses lead to the proxy.')}</div>
       <div id="wps-ldns"><div class="wp-sub">Loading…</div></div>
@@ -746,8 +763,14 @@
       { label: 'Save', cls: 'btn-primary', onClick: async (close) => {
         const ret = +body.querySelector('#wps-ret').value;
         if (!(ret >= 7 && ret <= 730)) { toast('Keep logs between 7 and 730 days', 'error'); return; }
-        const payload = { auto_update: autoUpd, weekly_digest: digest, keep_query: keepQ, retention_days: ret };
-        if (lst && !lst.direct_ip) {
+        const abl = +body.querySelector('#wps-ab-logins').value, abe = +body.querySelector('#wps-ab-errors').value;
+        if (ab && !(abl >= 3 && abl <= 1000)) { toast('Failed logins before blocking: 3 to 1000', 'error'); return; }
+        if (ab && !(abe >= 10 && abe <= 10000)) { toast('Refused or missing pages before blocking: 10 to 10000', 'error'); return; }
+        const payload = { auto_update: autoUpd, weekly_digest: digest, keep_query: keepQ, retention_days: ret,
+          auto_block: ab, block_doubling: abDouble, block_minutes: +abFirst, block_max_minutes: +abMax };
+        if (abl >= 3 && abl <= 1000) payload.block_logins = abl;
+        if (abe >= 10 && abe <= 10000) payload.block_errors = abe;
+        if (lst && !lst.direct_ip && body.querySelector('#wps-lhttps')) {
           const hs = +body.querySelector('#wps-lhttps').value, hp = +body.querySelector('#wps-lhttp').value;
           if (!(hs >= 1 && hs <= 65535) || !(hp >= 1 && hp <= 65535)) { toast('Ports must be between 1 and 65535', 'error'); return; }
           if (hs === hp) { toast('HTTP and HTTPS need different ports', 'error'); return; }
@@ -809,6 +832,7 @@
     };
     api('GET', '/api/webproxy/listen').then(r => {
       lst = r.ok ? r.data : null;
+      if (lst) { lst.interfaces = lst.interfaces || []; lst.addresses = lst.addresses || []; lst.ips = lst.ips || []; lst.ifaces = lst.ifaces || []; }
       if (!lst) body.querySelector('#wps-listen').innerHTML = `<div class="wp-hint bad">${E(errText(r))}</div>`;
       drawListen();
     });
@@ -839,9 +863,28 @@
     };
     api('GET', '/api/webproxy/local-dns').then(r => {
       ldns = r.ok ? r.data : { available: false, reason: errText(r), interfaces: [], names: [] };
+      ldns.interfaces = ldns.interfaces || []; ldns.names = ldns.names || [];
       drawLdns();
     });
     toggle(body.querySelector('#wps-auto'), autoUpd, v => { autoUpd = v; });
+    // Automatic blocking.
+    const abDur = [['15', '15 minutes'], ['60', '1 hour'], ['360', '6 hours'], ['1440', '1 day'], ['10080', '7 days'], ['43200', '30 days'], ['525600', '1 year']];
+    const abFirstOpts = [...abDur.slice(0, 6), ['-1', 'Until lifted by hand']];
+    if (!abFirstOpts.some(o => o[0] === abFirst)) abFirstOpts.unshift([abFirst, abFirst + ' minutes']);
+    if (!abDur.some(o => o[0] === abMax)) abDur.unshift([abMax, abMax + ' minutes']);
+    const abSync = () => {
+      const opts = body.querySelector('#wps-ab-opts');
+      opts.style.opacity = ab ? '' : '.45'; opts.style.pointerEvents = ab ? '' : 'none';
+      const fixed = abFirst === '-1';
+      const mf = body.querySelector('#wps-ab-maxf');
+      mf.style.opacity = (abDouble && !fixed) ? '' : '.45'; mf.style.pointerEvents = (abDouble && !fixed) ? '' : 'none';
+      if (+abMax < +abFirst && !fixed) { abMax = abFirst; drawMax(); }
+    };
+    const drawMax = () => picker(body.querySelector('#wps-ab-max'), abDur.map(([value, label]) => ({ value, label })), abMax, v => { abMax = v; if (+abMax < +abFirst) { abFirst = abMax; drawFirst(); } abSync(); });
+    const drawFirst = () => picker(body.querySelector('#wps-ab-first'), abFirstOpts.map(([value, label]) => ({ value, label })), abFirst, v => { abFirst = v; abSync(); });
+    toggle(body.querySelector('#wps-ab'), ab, v => { ab = v; abSync(); });
+    toggle(body.querySelector('#wps-ab-dbl'), abDouble, v => { abDouble = v; abSync(); });
+    drawFirst(); drawMax(); abSync();
     toggle(body.querySelector('#wps-kq'), keepQ, v => { keepQ = v; });
     toggle(body.querySelector('#wps-digest'), digest, v => { digest = v; });
     body.querySelector('#wps-digest-now').onclick = async (e) => {
@@ -1272,7 +1315,7 @@
     html += '</div>';
     if (c.hosts.some(hostLoginPage)) {
       html += `<div class="fw-card"><div class="fw-card-h">${icon('log-in', 16)}<span class="fw-name">Login screen sign-ins</span>
-        ${info('Login screen sign-ins', 'Every attempt on a <b>Login Screen</b> of the last 7 days: who, from where, and the result. A <b>correct password with a wrong 2FA code</b> stands out: the password may be known to someone else (an alert is also sent through Settings → Alerts, <b>Web Proxy access</b> events). Ten failures in 10 minutes from an address outside your home block it automatically.')}</div>
+        ${info('Login screen sign-ins', 'Every attempt on a <b>Login Screen</b> of the last 7 days: who, from where, and the result. A <b>correct password with a wrong 2FA code</b> stands out: the password may be known to someone else (a notification can also be sent: Settings → Notifications → Network Event Subscriptions, <b>Correct password, wrong 2FA code</b>). Repeated failures from an address outside your home block it automatically (rules in the Web Proxy settings, gear → Automatic blocking).')}</div>
         <div id="wp-signins" style="margin-top:8px"><div class="wp-sub">Loading…</div></div></div>`;
     }
     el.innerHTML = html;

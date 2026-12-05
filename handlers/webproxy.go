@@ -31,6 +31,7 @@ import (
 	"zfsnas/internal/audit"
 	"zfsnas/internal/config"
 	"zfsnas/internal/sdn"
+	"zfsnas/internal/webaccess"
 	"zfsnas/internal/webproxy"
 	"zfsnas/system"
 )
@@ -302,6 +303,13 @@ type wpSettingsBody struct {
 	ListenIfaces *[]string `json:"listen_ifaces"`
 	HTTPSPort    *int      `json:"https_port"`
 	HTTPPort     *int      `json:"http_port"`
+	// Automatic blocking.
+	AutoBlock       *bool `json:"auto_block"`
+	BlockLogins     *int  `json:"block_logins"`
+	BlockErrors     *int  `json:"block_errors"`
+	BlockMinutes    *int  `json:"block_minutes"`
+	BlockMaxMinutes *int  `json:"block_max_minutes"`
+	BlockDoubling   *bool `json:"block_doubling"`
 }
 
 // HandleWebProxyPutSettings — PUT /api/webproxy/settings
@@ -392,6 +400,42 @@ func HandleWebProxyPutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if b.KeepQuery != nil {
 			c.Settings.KeepQuery = *b.KeepQuery
+		}
+		if b.AutoBlock != nil {
+			c.Settings.AutoBlockOff = !*b.AutoBlock
+			parts = append(parts, fmt.Sprintf("auto_block=%v", *b.AutoBlock))
+		}
+		if b.BlockLogins != nil {
+			c.Settings.BlockLogins = *b.BlockLogins
+			if c.Settings.BlockLogins == webaccess.BanFailedLogins {
+				c.Settings.BlockLogins = 0
+			}
+		}
+		if b.BlockErrors != nil {
+			c.Settings.BlockErrors = *b.BlockErrors
+			if c.Settings.BlockErrors == webaccess.BanErrors {
+				c.Settings.BlockErrors = 0
+			}
+		}
+		if b.BlockMinutes != nil {
+			c.Settings.BlockMinutes = *b.BlockMinutes
+			if c.Settings.BlockMinutes == int(webaccess.BanFirst/time.Minute) {
+				c.Settings.BlockMinutes = 0
+			}
+		}
+		if b.BlockMaxMinutes != nil {
+			c.Settings.BlockMaxMinutes = *b.BlockMaxMinutes
+			if c.Settings.BlockMaxMinutes == int(webaccess.BanMax/time.Minute) {
+				c.Settings.BlockMaxMinutes = 0
+			}
+		}
+		if b.BlockDoubling != nil {
+			c.Settings.BlockNoDoubling = !*b.BlockDoubling
+		}
+		if b.BlockLogins != nil || b.BlockErrors != nil || b.BlockMinutes != nil || b.BlockMaxMinutes != nil || b.BlockDoubling != nil {
+			s := c.Settings
+			parts = append(parts, fmt.Sprintf("block_rules=logins:%d,errors:%d,minutes:%d,max:%d,doubling:%v",
+				s.BlockLogins, s.BlockErrors, s.BlockMinutes, s.BlockMaxMinutes, !s.BlockNoDoubling))
 		}
 		if b.WeeklyDigest != nil {
 			c.Settings.WeeklyDigest = *b.WeeklyDigest

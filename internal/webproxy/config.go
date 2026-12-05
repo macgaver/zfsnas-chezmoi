@@ -323,7 +323,22 @@ type Settings struct {
 	ListenIfaces []string `json:"listen_ifaces,omitempty"`
 	HTTPSPort    int      `json:"https_port,omitempty"`
 	HTTPPort     int      `json:"http_port,omitempty"`
+
+	// Automatic blocking of addresses that probe or guess passwords on web
+	// addresses open beyond home (Web Proxy settings → Automatic blocking).
+	// Zero values are the defaults: on, 10 failed logins or 50 refused or
+	// missing pages within 10 minutes, blocked 1 hour doubling on each
+	// repeat up to 7 days.
+	AutoBlockOff    bool `json:"auto_block_off,omitempty"`
+	BlockLogins     int  `json:"block_logins,omitempty"`
+	BlockErrors     int  `json:"block_errors,omitempty"`
+	BlockMinutes    int  `json:"block_minutes,omitempty"` // first block; BlockUntilLifted = until lifted by hand
+	BlockMaxMinutes int  `json:"block_max_minutes,omitempty"`
+	BlockNoDoubling bool `json:"block_no_doubling,omitempty"`
 }
+
+// BlockUntilLifted as BlockMinutes: an automatic block lasts until lifted by hand.
+const BlockUntilLifted = -1
 
 // ListenHTTPS is the port visitors use for HTTPS on this server.
 func (s Settings) ListenHTTPS() int {

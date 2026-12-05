@@ -1,6 +1,6 @@
 package handlers
 
-// Firewall alerts (event key firewall_events): gateway down/up/failover
+// Firewall alerts (event keys fw_*): gateway down/up/failover/PPPoE redial
 // published by the gateway monitor daemon, and a boot that fell back to
 // safe mode. Auto-reverts are alerted by the revert service itself.
 // "Already sent" marks live in /run, so a portal restart does not replay
@@ -18,7 +18,10 @@ import (
 	"zfsnas/system"
 )
 
-type sdnAlert struct{ title, subject, body string }
+type sdnAlert struct {
+	key                  alerts.EventKey
+	title, subject, body string
+}
 
 // sdnGatewayAlerts returns the alerts for monitor events newer than last.
 func sdnGatewayAlerts(st system.GWStateFile, last time.Time) ([]sdnAlert, time.Time) {
@@ -30,16 +33,16 @@ func sdnGatewayAlerts(st system.GWStateFile, last time.Time) ([]sdnAlert, time.T
 		last = e.At
 		switch e.Kind {
 		case "down":
-			out = append(out, sdnAlert{"Gateway down: " + e.Name, "Firewall Gateway Down",
+			out = append(out, sdnAlert{alerts.EventFwGatewayDown, "Gateway down: " + e.Name, "Firewall Gateway Down",
 				fmt.Sprintf("Gateway '%s' stopped answering at %s. Traffic using it fails over to the next working gateway.", e.Name, e.At.Format("15:04:05"))})
 		case "up":
-			out = append(out, sdnAlert{"Gateway back up: " + e.Name, "Firewall Gateway Up",
+			out = append(out, sdnAlert{alerts.EventFwGatewayUp, "Gateway back up: " + e.Name, "Firewall Gateway Up",
 				fmt.Sprintf("Gateway '%s' has been healthy again since %s.", e.Name, e.At.Format("15:04:05"))})
 		case "reconnect":
-			out = append(out, sdnAlert{"PPPoE reconnecting: " + e.Name, "Firewall PPPoE Reconnect",
+			out = append(out, sdnAlert{alerts.EventFwPPPoEReconnect, "PPPoE reconnecting: " + e.Name, "Firewall PPPoE Reconnect",
 				fmt.Sprintf("Gateway '%s' failed its ping tests, so its PPPoE link was hung up and is redialling (%s).", e.Name, e.At.Format("15:04:05"))})
 		case "failover":
-			out = append(out, sdnAlert{"Internet traffic now through " + e.Name, "Firewall Gateway Failover",
+			out = append(out, sdnAlert{alerts.EventFwFailover, "Internet traffic now through " + e.Name, "Firewall Gateway Failover",
 				fmt.Sprintf("The default route moved to gateway '%s' at %s.", e.Name, e.At.Format("15:04:05"))})
 		}
 	}
@@ -67,7 +70,7 @@ func StartSDNEventWatcher(appCfg *config.AppConfig) {
 				if _, err := os.Stat(mark); err != nil && !sentSafe {
 					sentSafe = true
 					_ = os.WriteFile(mark, nil, 0644) // best effort: /run may be root-only
-					if err := alerts.Send(alerts.EventFirewall, "Firewall started in SAFE MODE", "Firewall Safe Mode",
+					if err := alerts.Send(alerts.EventFwSafeMode, "Firewall started in SAFE MODE", "Firewall Safe Mode",
 						"The firewall could not load its configuration at boot and fell back to safe mode (management access only, no routing). Reason: "+r); err != nil {
 						log.Printf("[alerts] firewall safe mode: %v", err)
 					}
@@ -75,7 +78,7 @@ func StartSDNEventWatcher(appCfg *config.AppConfig) {
 			}
 			list, newLast := sdnGatewayAlerts(system.SDNGatewayState(), last)
 			for _, a := range list {
-				if err := alerts.Send(alerts.EventFirewall, a.title, a.subject, a.body); err != nil {
+				if err := alerts.Send(a.key, a.title, a.subject, a.body); err != nil {
 					log.Printf("[alerts] firewall: %v", err)
 				}
 			}

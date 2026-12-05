@@ -250,9 +250,12 @@ func (g *wpIngester) process(e *webaccess.Event, c *webproxy.Config, now time.Ti
 		g.flushLogs(wpPaths(g.statsDir))
 	}
 	g.observeAccess(e, c)
-	// Automatic blocking: only on addresses reachable from the internet.
-	if ban, why := g.bans.Observe(e); ban && g.hostPublic(c, e.Host) {
-		go WebProxyBan(g.configDir, e.IP, why, e.Host, false)
+	// Automatic blocking: only on addresses reachable from the internet,
+	// unless turned off in the settings.
+	if c != nil && !c.Settings.AutoBlockOff {
+		if ban, why := g.bans.ObserveWith(e, WebProxyBanRules(c.Settings)); ban && g.hostPublic(c, e.Host) {
+			go WebProxyBan(g.configDir, e.IP, why, e.Host, false)
+		}
 	}
 	// Live view.
 	g.live = append(g.live, *e)
@@ -559,11 +562,40 @@ func saveWebProxyBans(configDir string, m map[string]webaccess.Ban) {
 	_ = writeFileAtomic(wpBansPath(configDir), b, 0600)
 }
 
+// WebProxyBanRules are the automatic-blocking rules of the settings.
+func WebProxyBanRules(s webproxy.Settings) webaccess.BanRules {
+	r := webaccess.DefaultBanRules()
+	if s.BlockLogins > 0 {
+		r.Logins = s.BlockLogins
+	}
+	if s.BlockErrors > 0 {
+		r.Errors = s.BlockErrors
+	}
+	switch {
+	case s.BlockMinutes == webproxy.BlockUntilLifted:
+		r.First = webaccess.BanForever
+	case s.BlockMinutes > 0:
+		r.First = time.Duration(s.BlockMinutes) * time.Minute
+	}
+	if s.BlockMaxMinutes > 0 {
+		r.Max = time.Duration(s.BlockMaxMinutes) * time.Minute
+	}
+	r.NoDoubling = s.BlockNoDoubling
+	return r
+}
+
 // WebProxyBan blocks an address (automatic or by hand) and applies it.
 func WebProxyBan(configDir, ip, reason, host string, manual bool) error {
 	a, err := netip.ParseAddr(ip)
 	if err != nil {
 		return err
+	}
+	rules := webaccess.DefaultBanRules()
+	if c, err := webproxy.Load(configDir); err == nil {
+		if !manual && c.Settings.AutoBlockOff {
+			return nil // turned off since the threshold was crossed
+		}
+		rules = WebProxyBanRules(c.Settings)
 	}
 	wpBansMu.Lock()
 	m := LoadWebProxyBans(configDir)
@@ -573,9 +605,9 @@ func WebProxyBan(configDir, ip, reason, host string, manual bool) error {
 		return nil // already banned
 	}
 	n := prev.Count + 1
-	until := time.Now().Add(webaccess.BanDuration(n))
+	until := time.Now().Add(rules.Duration(n))
 	if manual {
-		until = time.Now().Add(webaccess.BanMax * 52) // ~1 year: until lifted by hand
+		until = time.Now().Add(webaccess.BanForever) // until lifted by hand
 	}
 	m[a.String()] = webaccess.Ban{IP: a.String(), Until: until, Count: n, Reason: reason, Host: host, At: time.Now(), Manual: manual}
 	saveWebProxyBans(configDir, m)

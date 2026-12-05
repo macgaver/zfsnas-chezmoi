@@ -211,3 +211,33 @@ func TestVisitFillsLocationLater(t *testing.T) {
 		t.Errorf("visit must learn location from later requests: %+v", v)
 	}
 }
+
+// Rules set in the Web Proxy settings: thresholds, first block, cap,
+// no doubling, and "until lifted by hand".
+func TestBanRules(t *testing.T) {
+	r := BanRules{Logins: 3, Errors: 20, First: 30 * time.Minute, Max: 2 * time.Hour}
+	for n, want := range map[int]time.Duration{1: 30 * time.Minute, 2: time.Hour, 3: 2 * time.Hour, 9: 2 * time.Hour} {
+		if got := r.Duration(n); got != want {
+			t.Errorf("Duration(%d) = %v, want %v", n, got, want)
+		}
+	}
+	r.NoDoubling = true
+	if got := r.Duration(5); got != 30*time.Minute {
+		t.Errorf("no doubling: %v", got)
+	}
+	if got := (BanRules{First: BanForever}).Duration(1); got != BanForever {
+		t.Errorf("forever: %v", got)
+	}
+	b := NewBanWatch()
+	ev := func(i int64) *Event {
+		return &Event{Time: time.Unix(1_700_000_000+i, 0), IP: "203.0.113.5", Host: "photos", Status: 401, User: "admin"}
+	}
+	for i := int64(0); i < 2; i++ {
+		if ban, _ := b.ObserveWith(ev(i), r); ban {
+			t.Fatal("banned before the threshold")
+		}
+	}
+	if ban, _ := b.ObserveWith(ev(3), r); !ban {
+		t.Fatal("not banned at the 3rd failed login")
+	}
+}

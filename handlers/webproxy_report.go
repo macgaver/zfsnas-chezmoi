@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -108,16 +109,31 @@ func HandleWebProxyReportExport(w http.ResponseWriter, r *http.Request) {
 	cw.Flush()
 }
 
-// HandleWebProxyBans — GET /api/webproxy/bans
+// HandleWebProxyBans — GET /api/webproxy/bans: the active blocks.
+// ?ended=N also returns the blocks that ended in the last N days (at most
+// 30), as {"active": [...], "ended": [...]}, newest first.
 func HandleWebProxyBans(w http.ResponseWriter, r *http.Request) {
 	out := []webaccess.Ban{}
+	ended := []webaccess.Ban{}
 	now := time.Now()
+	days, _ := strconv.Atoi(r.URL.Query().Get("ended"))
+	if days > 30 {
+		days = 30
+	}
 	for _, b := range system.LoadWebProxyBans(wpConfig) {
 		if now.Before(b.Until) {
 			out = append(out, b)
+		} else if days > 0 && now.Sub(b.Until) <= time.Duration(days)*24*time.Hour {
+			ended = append(ended, b)
 		}
 	}
-	jsonOK(w, out)
+	if days <= 0 {
+		jsonOK(w, out)
+		return
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
+	sort.Slice(ended, func(i, j int) bool { return ended[i].Until.After(ended[j].Until) })
+	jsonOK(w, map[string]any{"active": out, "ended": ended})
 }
 
 // HandleWebProxyBan — POST /api/webproxy/bans {ip, reason}
