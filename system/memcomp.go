@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -39,6 +40,8 @@ type MemCompStatus struct {
 	MemUsedBytes   int64   `json:"mem_used_bytes"`   // total RAM the zram allocator owns (incl. overhead)
 	Ratio          float64 `json:"ratio"`            // OrigDataBytes / max(ComprDataBytes, 1)
 	SwapUsedBytes  int64   `json:"swap_used_bytes"`  // bytes from /proc/swaps for /dev/zram0
+	// Overflow: idle pages moved to a ZFS volume (zram writeback).
+	Overflow *OverflowStatus `json:"overflow,omitempty"`
 }
 
 // MemCompConfig is the editable surface the UI sends to PUT /api/memcomp/config.
@@ -53,6 +56,8 @@ type MemCompConfig struct {
 	PercentRAM int    `json:"percent_ram"`
 	Algorithm  string `json:"algorithm"`
 	Mode       string `json:"mode,omitempty"` // "" = auto, "defer" = config-only
+	// Overflow: nil keeps the current overflow setting.
+	Overflow *OverflowConfig `json:"overflow,omitempty"`
 }
 
 // MemCompApplyOutcome reports what ApplyMemCompConfig actually did so the
@@ -128,6 +133,10 @@ func GetMemCompStatus() MemCompStatus {
 			s.Ratio = float64(s.OrigDataBytes) / float64(s.ComprDataBytes)
 		}
 		s.SwapUsedBytes = readZramSwapUsedBytes()
+	}
+	if s.Available {
+		f, _ := readMemCompFileFromDisk()
+		s.Overflow = memOverflowStatus(f)
 	}
 	return s
 }
@@ -214,44 +223,116 @@ func ApplyMemCompConfig(cfg MemCompConfig) (MemCompApplyOutcome, error) {
 	}
 
 	cur := GetMemCompStatus()
+	old, _ := readMemCompFileFromDisk()
 
-	// Reconfigure-safety: only when zram is currently enabled and the new
-	// config either disables it OR shrinks the pool (smaller PercentRAM
-	// or different algorithm — both force a swapoff first).
-	needSwapoff := cur.Enabled &&
-		(!cfg.Enabled || cfg.PercentRAM < cur.PercentRAM || cfg.Algorithm != cur.Algorithm)
+	// The file to write. Overflow settings are kept unless the request
+	// carries them; turning compression off turns overflow off too.
+	want := memCompFile{
+		Percent: cfg.PercentRAM, Algo: cfg.Algorithm,
+		Backing: old.Backing, IntervalMin: old.IntervalMin, DailyMB: old.DailyMB,
+	}
+	if ov := cfg.Overflow; ov != nil {
+		want.Backing = ""
+		if ov.Enabled {
+			if ov.Pool == "" || strings.ContainsAny(ov.Pool, "/@ \t\n") {
+				return MemCompApplyOutcome{}, fmt.Errorf("choose a pool for the overflow volume")
+			}
+			want.Backing = memOverflowDevPath(ov.Pool)
+		}
+		if ov.IntervalMin != 0 {
+			switch ov.IntervalMin {
+			case 15, 30, 60:
+				want.IntervalMin = ov.IntervalMin
+			default:
+				return MemCompApplyOutcome{}, fmt.Errorf("interval_min must be 15, 30 or 60 (got %d)", ov.IntervalMin)
+			}
+		}
+		if ov.DailyLimitMB < 0 || ov.DailyLimitMB > 1024*1024 {
+			return MemCompApplyOutcome{}, fmt.Errorf("daily_limit_mb must be between 0 (no limit) and 1048576")
+		}
+		want.DailyMB = ov.DailyLimitMB
+	}
+	if !cfg.Enabled {
+		want.Percent = 0
+		want.Backing = ""
+		if want.Algo == "" {
+			want.Algo = "zstd"
+		}
+	}
+	oldPool := poolFromBacking(old.Backing)
+	newPool := poolFromBacking(want.Backing)
+	// A teardown that fails (swapoff cannot place every page: not enough RAM,
+	// or a memory-limited cgroup that cannot take its pages back) leaves the
+	// old device running, so the files must keep describing it.
+	prevBody, _ := os.ReadFile(memCompConfigPath)
+	restoreOld := func() {
+		if len(prevBody) > 0 {
+			cmd := exec.Command("sudo", "tee", memCompConfigPath)
+			cmd.Stdin = strings.NewReader(string(prevBody))
+			cmd.Run() //nolint:errcheck
+			saveApplianceSysFile(memCompSavedName, string(prevBody))
+		}
+		writeMemCompDropIn(old.Backing != "") //nolint:errcheck
+	}
 
-	if needSwapoff && cur.OrigDataBytes > 0 && cfg.Mode != "defer" {
-		// Headroom = MemAvailable + free disk swap. The kernel can move
-		// pages out of zram into either physical RAM (after evicting cache)
-		// or another swap device. Reserve 512 MiB as a kernel safety margin.
+	// Only the schedule or the budget changed: no reset needed.
+	// Compared with the live device, not the file: the file can say
+	// something else (deferred change, edited by hand).
+	if cfg.Enabled && cur.Enabled && cfg.Mode != "defer" &&
+		liveZramMatches(want.Percent, want.Algo) &&
+		want.Backing == old.Backing && (want.Backing == "" || backingAttached(want.Backing)) {
+		if err := writeMemCompConfigFile(want); err != nil {
+			return MemCompApplyOutcome{}, err
+		}
+		memWB.mu.Lock()
+		if want.Backing != "" {
+			applyWBBudget(want, time.Now())
+		}
+		memWB.mu.Unlock()
+		return MemCompApplyOutcome{Status: "applied", Message: "Applied.", PendingPercent: want.Percent}, nil
+	}
+
+	// Any other change on a live device recreates it, and swapoff must put
+	// every page somewhere: back into RAM or other (disk) swap. Pages on the
+	// overflow volume come back too, so count swap used, not only what zram
+	// holds in RAM. If there is no room, ask instead of trying.
+	held := cur.OrigDataBytes
+	if cur.SwapUsedBytes > held {
+		held = cur.SwapUsedBytes
+	}
+	if cur.Enabled && held > 0 && cfg.Mode != "defer" {
+		// Headroom = MemAvailable + free disk swap. Reserve 512 MiB as a
+		// kernel safety margin.
 		const reserve = int64(512 * 1024 * 1024)
 		headroom := readMemAvailableBytes() + readDiskSwapFreeBytes()
-		if cur.OrigDataBytes > headroom-reserve {
+		if held > headroom-reserve {
 			return MemCompApplyOutcome{
 				Status: "needs_decision",
 				Message: fmt.Sprintf(
 					"%s held in zram, only %s of RAM + disk swap free. Free memory and retry, or apply on next reboot.",
-					humanBytes(cur.OrigDataBytes), humanBytes(headroom-reserve)),
-				OrigDataBytes:  cur.OrigDataBytes,
+					humanBytes(held), humanBytes(headroom-reserve)),
+				OrigDataBytes:  held,
 				HeadroomBytes:  headroom - reserve,
 				PendingPercent: cfg.PercentRAM,
 			}, nil
 		}
 	}
 
+	// The volume must exist before the device starts (now, or at the next
+	// boot when deferred).
+	if newPool != "" {
+		if err := ensureMemOverflowZvol(newPool, memOverflowSize(want.Percent)); err != nil {
+			return MemCompApplyOutcome{}, err
+		}
+	}
+
 	// Write the config file unconditionally (even on disable, even when
 	// deferring) so a future `apt upgrade` of zram-tools doesn't silently
 	// re-arm the old setting, and so the next reboot picks up the new value.
-	pct := cfg.PercentRAM
-	algo := cfg.Algorithm
-	if !cfg.Enabled {
-		pct = 0
-		if algo == "" {
-			algo = "zstd"
-		}
+	if err := writeMemCompConfigFile(want); err != nil {
+		return MemCompApplyOutcome{}, err
 	}
-	if err := writeMemCompConfigFile(pct, algo); err != nil {
+	if err := writeMemCompDropIn(want.Backing != ""); err != nil {
 		return MemCompApplyOutcome{}, err
 	}
 
@@ -265,8 +346,8 @@ func ApplyMemCompConfig(cfg MemCompConfig) (MemCompApplyOutcome, error) {
 		}
 		return MemCompApplyOutcome{
 			Status:         "deferred",
-			Message:        fmt.Sprintf("Saved. New limit (%d%% RAM) takes effect on next reboot.", pct),
-			PendingPercent: pct,
+			Message:        fmt.Sprintf("Saved. New limit (%d%% RAM) takes effect on next reboot.", want.Percent),
+			PendingPercent: want.Percent,
 		}, nil
 	}
 
@@ -275,8 +356,16 @@ func ApplyMemCompConfig(cfg MemCompConfig) (MemCompApplyOutcome, error) {
 		// which is a no-op when the unit is in `failed` state (Type=oneshot
 		// RemainAfterExit=true). Skipping it on a brand-new enable
 		// (cur.Enabled=false) keeps the no-op cheap.
-		if cur.Enabled {
+		if cur.Enabled || zramBackingDev() != "" {
 			if err := teardownLiveZram(); err != nil {
+				restoreOld()
+				return MemCompApplyOutcome{}, err
+			}
+		}
+		resetWBState()
+		// Now detached: the volume can take its new size.
+		if newPool != "" {
+			if err := ensureMemOverflowZvol(newPool, memOverflowSize(want.Percent)); err != nil {
 				return MemCompApplyOutcome{}, err
 			}
 		}
@@ -297,6 +386,10 @@ func ApplyMemCompConfig(cfg MemCompConfig) (MemCompApplyOutcome, error) {
 		// Verify the device actually came up — `systemctl start` on an
 		// already-active oneshot is a silent no-op, so a clean exit code
 		// alone doesn't prove ExecStart= ran.
+		if zramInProcSwaps() && !liveZramMatches(want.Percent, want.Algo) {
+			return MemCompApplyOutcome{}, fmt.Errorf(
+				"zramswap started but /dev/zram0 did not take the new size or algorithm.\n\n%s", recentZramJournal())
+		}
 		if !zramInProcSwaps() || readSysFileInt64("/sys/block/zram0/disksize") == 0 {
 			return MemCompApplyOutcome{}, fmt.Errorf(
 				"zramswap reported started but /dev/zram0 is not active. systemd may have skipped ExecStart=; please retry.\n\n%s",
@@ -307,21 +400,43 @@ func ApplyMemCompConfig(cfg MemCompConfig) (MemCompApplyOutcome, error) {
 			return MemCompApplyOutcome{}, fmt.Errorf("systemctl enable %s: %s (pool is active but won't survive reboot)",
 				memCompService, strings.TrimSpace(string(out)))
 		}
+		if oldPool != "" && oldPool != newPool {
+			if err := destroyMemOverflowZvol(oldPool); err != nil {
+				fmt.Printf("[memcomp] %v\n", err)
+			}
+		}
+		if want.Backing != "" {
+			if !backingAttached(want.Backing) {
+				return MemCompApplyOutcome{}, fmt.Errorf(
+					"memory compression is on, but the overflow volume %s could not be attached.\n\n%s",
+					memOverflowZvol(newPool), recentZramJournal())
+			}
+			memWB.mu.Lock()
+			applyWBBudget(want, time.Now())
+			memWB.mu.Unlock()
+		}
 	} else {
 		exec.Command("sudo", "systemctl", "disable", memCompService).Run() //nolint:errcheck
-		if cur.Enabled {
+		if cur.Enabled || zramBackingDev() != "" {
 			if err := teardownLiveZram(); err != nil {
+				restoreOld()
 				return MemCompApplyOutcome{}, err
 			}
 		}
+		resetWBState()
 		// Same state-sync rationale as above: without `stop`, the unit can
 		// remain `active` after our manual teardown, which would cause a
 		// later re-enable to silently no-op.
 		exec.Command("sudo", "systemctl", "stop", memCompService).Run()         //nolint:errcheck
 		exec.Command("sudo", "systemctl", "reset-failed", memCompService).Run() //nolint:errcheck
+		if oldPool != "" {
+			if err := destroyMemOverflowZvol(oldPool); err != nil {
+				fmt.Printf("[memcomp] %v\n", err)
+			}
+		}
 	}
 
-	return MemCompApplyOutcome{Status: "applied", Message: "Applied.", PendingPercent: pct}, nil
+	return MemCompApplyOutcome{Status: "applied", Message: "Applied.", PendingPercent: want.Percent}, nil
 }
 
 // teardownLiveZram swapoffs /dev/zram0 and unloads the zram module so the
@@ -338,12 +453,22 @@ func teardownLiveZram() error {
 			}
 		}
 	}
-	if out, err := exec.Command("sudo", "modprobe", "-r", "zram").CombinedOutput(); err != nil {
-		msg := strings.TrimSpace(string(out))
-		// Tolerate: module already unloaded, or kmod's "module zram is not in kernel".
-		if !strings.Contains(msg, "not found") && !strings.Contains(msg, "is not in") &&
-			!strings.Contains(msg, "FATAL") {
-			return fmt.Errorf("modprobe -r zram: %s", msg)
+	// Reset the device: frees its memory, releases the overflow volume and
+	// lets it be sized again. Unloading the module is not enough on its own:
+	// right after swapoff udev briefly opens the device to probe it, the
+	// unload fails, and zram-tools then reformats the OLD device at its old
+	// size and algorithm ("Device or resource busy" on both writes) while
+	// the start still looks successful. So reset with retries, and refuse to
+	// go on while the device is still sized.
+	if _, err := os.Stat(zramSysDir); err == nil {
+		var last error
+		for i := 0; i < 20 && readSysFileInt64(zramSysDir+"/disksize") != 0; i++ {
+			if last = zramSysWrite("reset", "1"); last != nil {
+				time.Sleep(250 * time.Millisecond)
+			}
+		}
+		if readSysFileInt64(zramSysDir+"/disksize") != 0 {
+			return fmt.Errorf("/dev/zram0 is still in use and cannot be reset: %v", last)
 		}
 	}
 	return nil
@@ -390,48 +515,21 @@ func InstallMemCompPrereqs(stream func(string)) error {
 
 // ── internals ──────────────────────────────────────────────────────────────
 
-// readMemCompConfigFile parses /etc/default/zramswap. Format is shell-style
-// KEY=VALUE, one per line; we only care about PERCENT and ALGO. Unknown keys
-// are ignored (PRIORITY is set by us but not surfaced in the UI).
+// readMemCompConfigFile parses /etc/default/zramswap for PERCENT and ALGO.
 // Returns ok=false if the file is missing.
 func readMemCompConfigFile() (percent int, algo string, ok bool) {
-	f, err := os.Open(memCompConfigPath)
+	b, err := os.ReadFile(memCompConfigPath)
 	if err != nil {
 		return 0, "", false
 	}
-	defer f.Close()
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		eq := strings.IndexByte(line, '=')
-		if eq < 0 {
-			continue
-		}
-		key := strings.TrimSpace(line[:eq])
-		val := strings.Trim(strings.TrimSpace(line[eq+1:]), "\"'")
-		switch key {
-		case "PERCENT":
-			if n, e := strconv.Atoi(val); e == nil {
-				percent = n
-			}
-		case "ALGO":
-			algo = val
-		}
-	}
-	return percent, algo, true
+	f, _ := parseMemCompFile(string(b))
+	return f.Percent, f.Algo, true
 }
 
-// writeMemCompConfigFile rewrites /etc/default/zramswap atomically via
-// sudo tee. The `tee` path is in the canonical sudoers allowlist for this
-// exact file.
-func writeMemCompConfigFile(percent int, algo string) error {
-	body := fmt.Sprintf(
-		"# Managed by ZNAS — Settings → Virtualization → Memory Compression.\n"+
-			"# PERCENT=0 means the zram pool is disabled.\n"+
-			"ALGO=%s\nPERCENT=%d\nPRIORITY=100\n", algo, percent)
+// writeMemCompConfigFile rewrites /etc/default/zramswap via sudo tee. The
+// `tee` path is in the canonical sudoers allowlist for this exact file.
+func writeMemCompConfigFile(f memCompFile) error {
+	body := renderMemCompFile(f)
 	cmd := exec.Command("sudo", "tee", memCompConfigPath)
 	cmd.Stdin = strings.NewReader(body)
 	out, err := cmd.CombinedOutput()

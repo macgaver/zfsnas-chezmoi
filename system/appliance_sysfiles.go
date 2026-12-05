@@ -54,32 +54,6 @@ func saveApplianceSysFile(name, body string) {
 	}
 }
 
-// parseMemCompConfig reads PERCENT and ALGO from a zramswap config body.
-func parseMemCompConfig(body string) (percent int, algo string, ok bool) {
-	for _, line := range strings.Split(body, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		k, v, found := strings.Cut(line, "=")
-		if !found {
-			continue
-		}
-		v = strings.Trim(strings.TrimSpace(v), `"'`)
-		switch strings.TrimSpace(k) {
-		case "PERCENT":
-			n, err := strconv.Atoi(v)
-			if err != nil {
-				return 0, "", false
-			}
-			percent, ok = n, true
-		case "ALGO":
-			algo = v
-		}
-	}
-	return percent, algo, ok
-}
-
 // parseSwappinessConfig reads the value from our sysctl drop-in.
 func parseSwappinessConfig(body string) (int, bool) {
 	for _, line := range strings.Split(body, "\n") {
@@ -96,9 +70,9 @@ func parseSwappinessConfig(body string) (int, bool) {
 	return 0, false
 }
 
-// ReapplyApplianceSysFilesAtStartup restores the saved memory compression and
-// swappiness settings. It does nothing off the appliance or when nothing was
-// saved.
+// ReapplyApplianceSysFilesAtStartup restores the saved swappiness setting.
+// It does nothing off the appliance or when nothing was saved. Memory
+// compression is restored by ReconcileMemCompAtStartup.
 func ReapplyApplianceSysFilesAtStartup() {
 	if applianceSysDir == "" || !ApplianceMode() {
 		return
@@ -110,26 +84,6 @@ func ReapplyApplianceSysFilesAtStartup() {
 			} else {
 				fmt.Printf("[appliance] swappiness %d restored\n", v)
 			}
-		}
-	}
-	if b, err := os.ReadFile(filepath.Join(applianceSysDir, memCompSavedName)); err == nil {
-		pct, algo, ok := parseMemCompConfig(string(b))
-		// PERCENT=0 is the saved "off": the image ships the unit disabled, so
-		// there is nothing to undo.
-		if !ok || pct <= 0 {
-			return
-		}
-		if GetMemCompStatus().Enabled {
-			return
-		}
-		out, err := ApplyMemCompConfig(MemCompConfig{Enabled: true, PercentRAM: pct, Algorithm: algo})
-		switch {
-		case err != nil:
-			fmt.Printf("[appliance] could not restore memory compression: %v\n", err)
-		case out.Status != "applied":
-			fmt.Printf("[appliance] memory compression not restored: %s\n", out.Message)
-		default:
-			fmt.Printf("[appliance] memory compression restored (%d%% RAM, %s)\n", pct, algo)
 		}
 	}
 }

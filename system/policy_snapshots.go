@@ -22,6 +22,7 @@ type TreeDataset struct {
 	Name       string `json:"name"`
 	Type       string `json:"type"` // filesystem | volume
 	Mountpoint string `json:"mountpoint,omitempty"`
+	Role       string `json:"role,omitempty"` // zfsnas:role ("mem-overflow" = Memory Compression overflow)
 	Skip       string `json:"skip,omitempty"` // why it is left out; "" = included
 }
 
@@ -29,7 +30,7 @@ type TreeDataset struct {
 // before children, as zfs lists them.
 func listTree(dataset string) ([]TreeDataset, error) {
 	out, err := exec.Command("sudo", "zfs", "list", "-H", "-r", "-t", "filesystem,volume",
-		"-o", "name,type,mountpoint", dataset).CombinedOutput()
+		"-o", "name,type,mountpoint,"+memOverflowRoleProp, dataset).CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("%s", strings.TrimSpace(string(out)))
 	}
@@ -39,7 +40,11 @@ func listTree(dataset string) ([]TreeDataset, error) {
 		if len(f) < 3 {
 			continue
 		}
-		tree = append(tree, TreeDataset{Name: f[0], Type: f[1], Mountpoint: f[2]})
+		td := TreeDataset{Name: f[0], Type: f[1], Mountpoint: f[2]}
+		if len(f) > 3 && f[3] != "-" {
+			td.Role = f[3]
+		}
+		tree = append(tree, td)
 	}
 	return tree, nil
 }
@@ -50,7 +55,8 @@ func listTree(dataset string) ([]TreeDataset, error) {
 //     backup targets live there. Incus keeps its own snapshot list, and an
 //     extra snapshot on a replication target makes the next incremental
 //     receive fail;
-//   - a replication destination listed in skipDest.
+//   - a replication destination listed in skipDest;
+//   - the Memory Compression overflow volume (zfsnas:role=mem-overflow).
 //
 // The policy's own dataset (tree[0]) is never skipped.
 func classifyTree(tree []TreeDataset, skipDest map[string]bool) []TreeDataset {
@@ -75,6 +81,10 @@ func classifyTree(tree []TreeDataset, skipDest map[string]bool) []TreeDataset {
 		switch {
 		case skipDest[d.Name]:
 			d.Skip = "replication destination"
+		case d.Role == memOverflowRole:
+			// Swap pages: worthless after a reboot, and a snapshot of a thick
+			// volume reserves its whole size again.
+			d.Skip = "Memory Compression overflow (swap)"
 		case d.Type == "filesystem" && (d.Mountpoint == "legacy" || d.Mountpoint == "none"):
 			d.Skip = "not mounted (" + d.Mountpoint + "): Incus storage or backup target"
 		default:

@@ -118,6 +118,10 @@ func HandleEditZVol(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusBadRequest, "zvol name is required")
 		return
 	}
+	if system.IsMemOverflowZvol(req.Name) {
+		jsonErr(w, http.StatusConflict, "this volume holds Memory Compression overflow pages; turn overflow off in Settings → Virtualization → Memory Compression instead")
+		return
+	}
 
 	if err := system.EditZVol(req); err != nil {
 		jsonErr(w, http.StatusInternalServerError, err.Error())
@@ -148,6 +152,10 @@ func HandleDeleteZVol(w http.ResponseWriter, r *http.Request) {
 	req.Name = strings.TrimSpace(req.Name)
 	if req.Name == "" {
 		jsonErr(w, http.StatusBadRequest, "zvol name is required")
+		return
+	}
+	if system.IsMemOverflowZvol(req.Name) {
+		jsonErr(w, http.StatusConflict, "this volume holds Memory Compression overflow pages; turn overflow off in Settings → Virtualization → Memory Compression instead")
 		return
 	}
 

@@ -445,9 +445,13 @@ func NewRouter(staticFS fs.FS, readFile func(string) ([]byte, error), appCfg *co
 	r.Handle("/api/system/swappiness",
 		RequireAuth(RequireAdmin(http.HandlerFunc(HandleSetSwappiness)))).Methods("PUT")
 	r.Handle("/api/memcomp/status",
-		RequireAuth(http.HandlerFunc(HandleMemCompStatus))).Methods("GET")
+		RequireAuth(http.HandlerFunc(HandleMemCompStatus(appCfg)))).Methods("GET")
 	r.Handle("/api/memcomp/config",
 		RequireAuth(RequireAdmin(http.HandlerFunc(HandleMemCompConfig)))).Methods("PUT")
+	r.Handle("/api/memcomp/overflow-pools",
+		RequireAuth(RequireAdmin(http.HandlerFunc(HandleMemCompOverflowPools)))).Methods("GET")
+	r.Handle("/api/memcomp/writeback-now",
+		RequireAuth(RequireAdmin(http.HandlerFunc(HandleMemCompWritebackNow)))).Methods("POST")
 	r.Handle("/ws/memcomp-install",
 		RequireAuth(RequireAdmin(http.HandlerFunc(HandleMemCompInstallPrereqs)))).Methods("GET")
 

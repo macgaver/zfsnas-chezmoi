@@ -180,3 +180,18 @@ func TestParseLocalTagged(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestClassifyTreeSkipsMemOverflowVolume(t *testing.T) {
+	tree := classifyTree([]TreeDataset{
+		{Name: "tank", Type: "filesystem", Mountpoint: "/tank"},
+		{Name: "tank/data", Type: "filesystem", Mountpoint: "/tank/data"},
+		{Name: "tank/lun0", Type: "volume", Mountpoint: "-"},
+		{Name: "tank/znas-mem-overflow", Type: "volume", Mountpoint: "-", Role: memOverflowRole},
+	}, nil)
+	for _, d := range tree {
+		want := d.Role == memOverflowRole
+		if (d.Skip != "") != want {
+			t.Errorf("%s: skip=%q, want skipped=%v", d.Name, d.Skip, want)
+		}
+	}
+}

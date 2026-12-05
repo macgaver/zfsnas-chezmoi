@@ -216,6 +216,9 @@ func ListFreeZVols() ([]LXDFreeZVol, error) {
 
 	var out []LXDFreeZVol
 	for _, zv := range zvols {
+		if zv.Role != "" { // e.g. the Memory Compression overflow volume
+			continue
+		}
 		managed := false
 		for _, pfx := range excludePrefixes {
 			if strings.HasPrefix(zv.Name, pfx+"/") || zv.Name == pfx {

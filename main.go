@@ -158,6 +158,10 @@ func main() {
 	// the image resets at every boot; restore the copies kept in the config dir.
 	system.SetApplianceSysFilesDir(absConfig)
 	go system.ReapplyApplianceSysFilesAtStartup()
+	// Memory Compression: appliance restore, late overflow attach, and the
+	// periodic move of idle pages to the overflow volume.
+	go system.ReconcileMemCompAtStartup()
+	system.StartMemCompWriteback()
 
 	// SDN rule hit sparklines (Firewall → Rules); no-op without the table.
 	system.StartSDNCounterSampler()

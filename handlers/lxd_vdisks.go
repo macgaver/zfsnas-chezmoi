@@ -59,7 +59,7 @@ func HandleDatastoreVDisks(w http.ResponseWriter, r *http.Request) {
 	byName := map[string]*vdiskRow{}
 	dsByName := map[string]string{}
 	for _, zv := range zvols {
-		if !strings.HasPrefix(zv.Name, source+"/") {
+		if !strings.HasPrefix(zv.Name, source+"/") || zv.Role != "" {
 			continue
 		}
 		leaf := zv.Name[strings.LastIndex(zv.Name, "/")+1:]

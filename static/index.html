@@ -7358,6 +7358,46 @@ Select the Console tab to load.</pre>
                 </div>
               </div>
 
+              <!-- Overflow to a pool (zram writeback), v6.12.5+ -->
+              <div id="memcomp-ov-block" style="margin-left:24px;margin-bottom:14px;display:none;">
+                <div style="font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px;">Overflow</div>
+                <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13px;">
+                  <input type="checkbox" id="memcomp-ov-enabled" onchange="memcompOvSync(true)">
+                  <strong>Move idle pages to a pool</strong>
+                  <i class="info-tip" data-tip="Compressed pages that stay unused are moved from RAM to a ZFS volume, freeing that RAM for VMs and the ZFS cache. The kernel still only ever swaps into RAM: pages move to the pool from a background job, never in an emergency, which avoids the hang a plain swap volume on ZFS can cause under memory pressure. A page that is needed again is read back from the pool, slower than from RAM."></i>
+                </label>
+                <div id="memcomp-ov-opts" style="display:none;margin-top:10px;padding:12px;background:var(--surface2);border-radius:6px;">
+                  <div style="display:flex;flex-direction:column;gap:10px;font-size:12px;">
+                    <label style="display:flex;flex-direction:column;gap:4px;">
+                      <span>Pool <i class="info-tip" data-tip="ZNAS creates a volume named znas-mem-overflow on this pool, the same size as the compressed memory, reserved in full so a full pool can never make a write fail. Snapshot schedules, VM disk lists and iSCSI leave it out. An SSD pool is best."></i></span>
+                      <select id="memcomp-ov-pool" onchange="memcompOvSync(false)"><option value="">Loading…</option></select>
+                    </label>
+                    <div style="display:flex;gap:14px;flex-wrap:wrap;">
+                      <label style="display:flex;flex-direction:column;gap:4px;min-width:170px;">
+                        <span>Move pages unused for <i class="info-tip" data-tip="A page counts as idle when nothing used it during one full period. Shorter frees RAM sooner but moves pages that may still be needed."></i></span>
+                        <select id="memcomp-ov-interval">
+                          <option value="15">15 minutes</option>
+                          <option value="30" selected>30 minutes</option>
+                          <option value="60">1 hour</option>
+                        </select>
+                      </label>
+                      <label style="display:flex;flex-direction:column;gap:4px;min-width:170px;">
+                        <span>Daily write limit <i class="info-tip" data-tip="The most that can be written to the pool per day, to protect SSD wear. When it is reached, pages stay compressed in RAM until midnight."></i></span>
+                        <select id="memcomp-ov-limit">
+                          <option value="0">No limit</option>
+                          <option value="1024">1 GiB</option>
+                          <option value="5120">5 GiB</option>
+                          <option value="10240" selected>10 GiB</option>
+                          <option value="25600">25 GiB</option>
+                          <option value="51200">50 GiB</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div id="memcomp-ov-note" style="font-size:12px;line-height:1.5;color:var(--text-3);"></div>
+                  </div>
+                </div>
+              </div>
+
               <div style="display:flex;gap:10px;align-items:center;">
                 <button class="btn btn-primary" id="memcomp-apply" onclick="memcompApply()">Apply</button>
                 <button class="btn btn-ghost" id="memcomp-disable" onclick="memcompDisable()" style="display:none;">Disable</button>
@@ -14120,6 +14160,12 @@ async function loadVirtSettings() {
   }
   // Memory Compression card refresh runs on its own cadence; trigger an
   // immediate load when the tab opens so we don't wait the full 10 s.
+  // Opening the tab again shows the saved settings, dropping unapplied edits.
+  if (_memcompDirty) {
+    _memcompDirty = false;
+    const m = document.getElementById('memcomp-msg');
+    if (m && m.textContent === 'Changes not applied yet.') m.textContent = '';
+  }
   loadMemCompCard();
   swappinessLoad();
   loadDockerDetectCard();
@@ -14168,6 +14214,27 @@ async function applyDockerDetectCard() {
 // ── Memory Compression card (zram-tools) ──────────────────────────────────
 let _memCompCardTimer = null;
 let _memCompLastStatus = null;
+// True once the admin changes a field and until Apply succeeds. The 10 s
+// refresh then only updates the status and live stats, never the fields,
+// so pending edits are not replaced by the saved settings.
+let _memcompDirty = false;
+
+function _memcompMarkDirty() {
+  if (_memcompDirty) return;
+  _memcompDirty = true;
+  const msg = document.getElementById('memcomp-msg');
+  if (msg && !msg.textContent) { msg.style.color = ''; msg.textContent = 'Changes not applied yet.'; }
+}
+
+// One listener on the form catches every field, including the custom
+// dropdowns (they fire change on their native select). Values set by code
+// fire no event, so the refresh itself never marks the form dirty.
+document.addEventListener('DOMContentLoaded', () => {
+  const form = document.getElementById('memcomp-config-block');
+  if (!form) return;
+  form.addEventListener('input', _memcompMarkDirty);
+  form.addEventListener('change', _memcompMarkDirty);
+});
 
 async function loadMemCompCard() {
   try {
@@ -14302,7 +14369,8 @@ async function renderMemCompCard(s) {
   }
   recoEl.style.display = 'block';
 
-  // Sync form to current state
+  // Sync form to current state, unless the admin is editing it.
+  if (!_memcompDirty) {
   const enabledCb = document.getElementById('memcomp-enabled');
   enabledCb.checked = !!s.enabled;
   // Pick the radio that matches s.percent_ram + s.algorithm if it does.
@@ -14317,7 +14385,19 @@ async function renderMemCompCard(s) {
   document.querySelectorAll('input[name="memcomp-profile"]').forEach(r => r.checked = (r.value === wantSel));
   document.getElementById('memcomp-custom-pct').value  = s.percent_ram || (s.enabled ? 25 : 25);
   document.getElementById('memcomp-custom-algo').value = s.algorithm || 'zstd';
+  // Overflow controls reflect what is saved, not what was last ticked.
+  const ov = s.overflow || {};
+  document.getElementById('memcomp-ov-enabled').checked = !!ov.configured;
+  _memcompOvPool = ov.configured ? (ov.pool || '') : '';
+  const ivEl = document.getElementById('memcomp-ov-interval');
+  ivEl.value = String(ov.interval_min || 30);
+  const lmEl = document.getElementById('memcomp-ov-limit');
+  lmEl.value = String(ov.daily_limit_mb != null ? ov.daily_limit_mb : 10240);
+  if (!lmEl.value) lmEl.value = '10240';
+  if (typeof csRefresh === 'function') { csRefresh('memcomp-ov-interval'); csRefresh('memcomp-ov-limit'); csRefresh('memcomp-custom-algo'); }
   memcompUiSync();
+  memcompOvSync(true);
+  }
 
   // Disable button visible only when currently enabled.
   document.getElementById('memcomp-disable').style.display = s.enabled ? '' : 'none';
@@ -14338,7 +14418,8 @@ async function renderMemCompCard(s) {
       `Stored uncompressed: ${fmt(s.orig_data_bytes)}<br>` +
       `Stored compressed:   ${fmt(s.compr_data_bytes)} <span style="color:var(--text-3);">(${fmt(saved)} saved)</span><br>` +
       `Ratio: <strong>${s.ratio ? s.ratio.toFixed(2) : '0.00'}×</strong>` +
-      `<br>Swap-used: ${fmt(s.swap_used_bytes)}`;
+      `<br>Swap-used: ${fmt(s.swap_used_bytes)}` +
+      _memcompOvStatsHTML(s.overflow);
     statsBlock.style.display = 'block';
   } else {
     statsBlock.style.display = 'none';
@@ -14453,6 +14534,15 @@ async function swappinessSave() {
 function memcompUiSync() {
   const enabled = document.getElementById('memcomp-enabled').checked;
   document.getElementById('memcomp-profile-block').style.display = enabled ? '' : 'none';
+  const ovBlock = document.getElementById('memcomp-ov-block');
+  if (ovBlock) ovBlock.style.display = enabled ? '' : 'none';
+  // The overflow volume is as large as compression: a new share of RAM
+  // changes which pools have room.
+  const pct = enabled ? _memcompCollectConfig().percent_ram : 0;
+  if (enabled && pct !== _memcompOvPoolsPct && document.getElementById('memcomp-ov-enabled').checked) {
+    clearTimeout(_memcompOvPoolsTimer);
+    _memcompOvPoolsTimer = setTimeout(() => memcompOvSync(true), 400);
+  }
   // Highlight selected profile card; show custom fields only when "custom".
   const sel = document.querySelector('input[name="memcomp-profile"]:checked');
   document.querySelectorAll('label.memcomp-profile').forEach(l => {
@@ -14478,10 +14568,151 @@ function _memcompCollectConfig() {
   return { enabled:true, percent_ram:p.pct, algorithm:p.algo };
 }
 
+// ── Memory Compression overflow (zram writeback to a ZFS volume) ──────────
+let _memcompOvPool = '';        // saved pool, or the user's pick
+let _memcompOvPools = [];       // last /api/memcomp/overflow-pools answer
+let _memcompOvPoolsPct = 0;     // share of RAM that answer was for
+let _memcompOvPoolsTimer = null;
+
+// Overflow sizes and limits are whole GiB, so they read in binary units:
+// a "10 GiB" limit must not show as "10.74 GB".
+function _memcompGiB(b) {
+  b = Number(b) || 0;
+  if (b <= 0) return '0 B';
+  const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  const r = Math.round(b * 10) / 10;
+  return (r % 1 === 0 ? r.toFixed(0) : r.toFixed(1)) + ' ' + u[i];
+}
+
+function _memcompOvConfig() {
+  const on = document.getElementById('memcomp-ov-enabled').checked;
+  return {
+    enabled: on,
+    pool: on ? (document.getElementById('memcomp-ov-pool').value || '') : '',
+    interval_min: parseInt(document.getElementById('memcomp-ov-interval').value, 10) || 30,
+    daily_limit_mb: parseInt(document.getElementById('memcomp-ov-limit').value, 10) || 0,
+  };
+}
+
+async function memcompOvSync(fetchPools) {
+  const on = document.getElementById('memcomp-ov-enabled').checked;
+  document.getElementById('memcomp-ov-opts').style.display = on ? '' : 'none';
+  if (!on) return;
+  const sel = document.getElementById('memcomp-ov-pool');
+  if (!fetchPools && sel.value) _memcompOvPool = sel.value;
+  if (fetchPools) {
+    const pct = _memcompCollectConfig().percent_ram || 25;
+    try {
+      const r = await fetch('/api/memcomp/overflow-pools?percent=' + pct);
+      const d = await r.json().catch(() => []);
+      if (!r.ok) throw new Error(d.error || 'could not list pools');
+      _memcompOvPools = Array.isArray(d) ? d : [];
+      _memcompOvPoolsPct = pct;
+    } catch (e) {
+      _memcompOvPools = [];
+      document.getElementById('memcomp-ov-note').textContent = String(e.message || e);
+      return;
+    }
+    // Keep the saved or picked pool; otherwise suggest the first SSD pool
+    // with room, then any pool with room.
+    let pick = _memcompOvPool;
+    if (!_memcompOvPools.some(p => p.name === pick && p.fits)) {
+      const best = _memcompOvPools.find(p => p.fits && p.ssd) || _memcompOvPools.find(p => p.fits);
+      pick = best ? best.name : '';
+    }
+    sel.innerHTML = _memcompOvPools.length
+      ? _memcompOvPools.map(p => {
+          const media = p.ssd ? 'SSD' : 'HDD';
+          const label = `${p.name} — ${_memcompGiB(p.free_bytes)} free · ${media} · ${p.layout || 'stripe'}` + (p.note ? ` (${p.note})` : '');
+          return `<option value="${esc(p.name)}"${p.fits ? '' : ' disabled'}${p.name === pick ? ' selected' : ''}>${esc(label)}</option>`;
+        }).join('')
+      : '<option value="">No pool available</option>';
+    if (!pick) sel.value = '';
+    if (typeof csRefresh === 'function') csRefresh('memcomp-ov-pool');
+  }
+  const p = _memcompOvPools.find(x => x.name === sel.value);
+  const note = document.getElementById('memcomp-ov-note');
+  if (!p) {
+    note.innerHTML = _memcompOvPools.length ? 'No pool has enough free space for the volume.' : '';
+    return;
+  }
+  const lines = [`The volume takes <strong>${_memcompGiB(p.need_bytes)}</strong> on <code>${esc(p.name)}</code>, reserved in full.`];
+  const warn = t => `<div style="margin-top:4px;color:#d29922;">${t}</div>`;
+  let html = lines.join('');
+  if (!p.ssd) html += warn('This pool has spinning disks: pages read back from it are slow. An SSD pool is better.');
+  if (String(p.layout || '').startsWith('raidz')) html += warn('On raidz, 4K blocks use extra space for parity. A mirror or single SSD pool is better.');
+  if (p.encrypted) html += `<div style="margin-top:4px;">This pool is encrypted: pages written there are encrypted too. If its key is not loaded at boot, compression starts without overflow until it is.</div>`;
+  note.innerHTML = html;
+}
+
+function _memcompOvStatsHTML(ov) {
+  const fmt = _memcompGiB;
+  if (!ov || !ov.configured) return '';
+  if (!ov.attached) {
+    return `<br><span style="color:#d29922;">Overflow to ${esc(ov.pool || '?')}: volume not attached</span>`;
+  }
+  let lim = ov.daily_limit_mb > 0 ? ' / ' + fmt(ov.daily_limit_mb * 1048576) : ' (no limit)';
+  let html = `<br><span style="color:var(--text-3);">── Overflow to ${esc(ov.pool)} (${fmt(ov.size_bytes)}) ──</span>` +
+    `<br>On the pool:   ${fmt(ov.on_pool_bytes)}` +
+    `<br>Written today: ${fmt(ov.written_today_bytes)}${lim}` +
+    `<br>Read back:     ${fmt(ov.read_back_bytes)} <span style="color:var(--text-3);">of ${fmt(ov.written_bytes)} moved since start</span>`;
+  if (ov.last_run) {
+    const when = new Date(ov.last_run * 1000).toLocaleTimeString();
+    html += `<br>Last run:      ${esc(when)} · ` + (ov.last_skip ? esc(ov.last_skip) : fmt(ov.last_written_bytes) + ' moved');
+  }
+  if (ov.written_bytes > 64 * 1048576 && ov.read_back_bytes > ov.written_bytes / 2) {
+    html += `<div style="margin-top:6px;color:#d29922;font-family:inherit;">Pages come back from the pool often: the host needs this memory. Add RAM, or lower the share given to compression.</div>`;
+  }
+  for (const w of (ov.warnings || [])) {
+    html += `<div style="margin-top:6px;color:#d29922;font-family:inherit;">${esc(w)}</div>`;
+  }
+  if (typeof isAdmin === 'function' ? isAdmin() : (currentUser && currentUser.role === 'admin')) {
+    html += `<div style="margin-top:8px;font-family:inherit;"><button class="btn btn-ghost btn-sm" onclick="memcompWritebackNow(this)" title="Move every compressed page to the pool now instead of waiting for the next run. Pages still in use come back on their own.">Move pages to the pool now</button></div>`;
+  }
+  return html;
+}
+
+async function memcompWritebackNow(btn) {
+  btn.disabled = true; btn.textContent = 'Moving…';
+  try {
+    const r = await fetch('/api/memcomp/writeback-now', { method: 'POST' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'failed');
+    showToast(d.skip ? 'Nothing moved: ' + d.skip : 'Moved ' + _memcompGiB(d.written_bytes) + ' to the pool.', d.skip ? 'info' : 'success');
+    if (d.status) { _memCompLastStatus = d.status; renderMemCompCard(d.status); }
+  } catch (e) {
+    showToast(String(e.message || e), 'error');
+    btn.disabled = false; btn.textContent = 'Move pages to the pool now';
+  }
+}
+
 async function memcompApply(extra) {
   const msg = document.getElementById('memcomp-msg');
-  msg.style.color = ''; msg.textContent = 'Applying…';
   const cfg = Object.assign(_memcompCollectConfig(), extra || {});
+  if (cfg.enabled) {
+    cfg.overflow = _memcompOvConfig();
+    if (cfg.overflow.enabled && !cfg.overflow.pool) {
+      msg.style.color = 'var(--accent-danger)';
+      msg.textContent = 'Choose a pool for the overflow, or untick it.';
+      return;
+    }
+    const ov = (_memCompLastStatus && _memCompLastStatus.overflow) || {};
+    const leaving = ov.configured && (!cfg.overflow.enabled || cfg.overflow.pool !== ov.pool);
+    if (leaving && !(extra && extra._ovConfirmed)) {
+      showConfirm({
+        title: cfg.overflow.enabled ? 'Move the overflow to another pool?' : 'Turn overflow off?',
+        body: `Pages stored on <code>${esc(ov.zvol || '')}</code> (${_memcompGiB(ov.on_pool_bytes || 0)}) are read back into RAM, then the volume is deleted.` +
+              ' This needs enough free memory and can take a little while.',
+        confirmText: cfg.overflow.enabled ? 'Move' : 'Turn off',
+        onConfirm: async () => { await memcompApply(Object.assign({}, extra || {}, { _ovConfirmed: true })); },
+      });
+      return;
+    }
+  }
+  delete cfg._ovConfirmed;
+  msg.style.color = ''; msg.textContent = 'Applying…';
   try {
     const r = await fetch('/api/memcomp/config', {
       method:'PUT', headers:{'Content-Type':'application/json'},
@@ -14497,6 +14728,7 @@ async function memcompApply(extra) {
       return;
     }
     if (!r.ok) throw new Error(d.error || 'apply failed');
+    _memcompDirty = false;
     if (d.status === 'deferred') {
       msg.style.color = '#d29922';
       msg.textContent = d.message || 'Saved — takes effect on next reboot.';
@@ -14544,7 +14776,9 @@ async function _memcompApplyDeferred() {
 function memcompDisable() {
   showConfirm({
     title: 'Disable memory compression?',
-    body: 'Pages currently held in <code>/dev/zram0</code> will be paged back into physical RAM (and into disk swap if needed). This can take a few seconds and briefly increases memory pressure on the host.',
+    body: 'Pages currently held in <code>/dev/zram0</code> will be paged back into physical RAM (and into disk swap if needed). This can take a few seconds and briefly increases memory pressure on the host.' +
+          ((_memCompLastStatus && _memCompLastStatus.overflow && _memCompLastStatus.overflow.configured)
+            ? ` Overflow is turned off too: pages on <code>${esc(_memCompLastStatus.overflow.zvol || '')}</code> come back first, then that volume is deleted.` : ''),
     confirmText: 'Disable',
     onConfirm: async () => {
       document.getElementById('memcomp-enabled').checked = false;
@@ -25393,6 +25627,7 @@ function _zvolRow(z, showComment, showQuota) {
               ${esc(shortName)}
               <span style="font-size:10px;padding:1px 5px;border-radius:3px;background:rgba(100,210,255,0.12);border:1px solid rgba(100,210,255,0.3);color:var(--zvol-color);font-weight:700;letter-spacing:.04em;">ZVOL</span>
               ${z.encrypted ? lockSVG(false) : ''}
+              ${z.role === 'mem-overflow' ? `<span class="info-tip" data-tip="Memory Compression overflow: idle compressed memory pages are moved here. Managed by Settings → Virtualization → Memory Compression; turn overflow off there to remove it." style="font-size:10px;padding:1px 5px;border-radius:3px;background:rgba(63,185,80,0.12);border:1px solid rgba(63,185,80,0.35);color:#3fb950;font-weight:700;letter-spacing:.04em;">MEMORY OVERFLOW</span>` : ''}
             </div>
             <div class="text-3 text-xs">${esc(z.name)}</div>
           </div>
@@ -25404,7 +25639,7 @@ function _zvolRow(z, showComment, showQuota) {
       <td style="font-size:13px;">${esc(z.compression)} <span class="text-3">${esc(_fmtRatio(z.comp_ratio))}</span></td>
       ${showComment ? `<td style="font-size:12px;color:var(--text-2);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(z.comment||'')}">${z.comment ? esc(z.comment) : '<span style="color:var(--text-3);">—</span>'}</td>` : ''}
       <td style="text-align:right;white-space:nowrap;">
-        ${hasPerm('manage_pool_dataset') ? `
+        ${z.role === 'mem-overflow' ? `<button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();showPage('settings');switchSettingsTab('virt')">Manage</button>` : hasPerm('manage_pool_dataset') ? `
           <button class="btn btn-ghost btn-sm" onclick="openEditZVol('${esc(z.name)}')">Edit</button>
           <div class="row-menu-wrap" style="display:inline-block;">
             <button class="row-menu-btn" data-zvolname="${esc(z.name)}" onclick="toggleZVolMenu(event)" title="More actions">⋮</button>
@@ -28444,7 +28679,9 @@ async function loadSchedDatasets(selected) {
   try {
     const [dResp, zResp] = await Promise.all([fetch('/api/datasets'), fetch('/api/zvols')]);
     const datasets = (await dResp.json() || []).filter(d => d.depth > 0);
-    const zvols    = zResp.ok ? (await zResp.json() || []) : [];
+    // The Memory Compression overflow volume (role set) holds swap pages:
+    // never a snapshot or replication source.
+    const zvols    = zResp.ok ? (await zResp.json() || []).filter(z => !z.role) : [];
     let html = datasets.map(d =>
       `<option value="${esc(d.name)}"${d.name===selected?' selected':''}>${esc(d.name)}</option>`
     ).join('');
@@ -31132,7 +31369,8 @@ async function openNewISCSIShareModal() {
   try {
     const r = await fetch('/api/zvols');
     if (r.ok) {
-      const zvols = await r.json();
+      // The Memory Compression overflow volume (role set) is never a LUN.
+      const zvols = (await r.json()).filter(z => !z.role);
       if (zvols.length === 0) {
         zvSel.innerHTML = '<option value="">No ZVols found — create one in Datasets first</option>';
       } else {
