@@ -438,6 +438,7 @@ func writeMemCompConfigFile(percent int, algo string) error {
 	if err != nil {
 		return fmt.Errorf("tee %s: %s", memCompConfigPath, strings.TrimSpace(string(out)))
 	}
+	saveApplianceSysFile(memCompSavedName, body)
 	return nil
 }
 

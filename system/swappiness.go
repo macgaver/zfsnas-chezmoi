@@ -174,5 +174,6 @@ func SetSwappiness(v int) error {
 		return fmt.Errorf("applied for this boot, but could not persist to %s: %w: %s",
 			swappinessSysctlPath, err, strings.TrimSpace(string(out)))
 	}
+	saveApplianceSysFile(swappinessSavedName, swappinessSysctlFile(v))
 	return nil
 }

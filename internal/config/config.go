@@ -227,6 +227,9 @@ type UPSConfig struct {
 	// (integer cents, e.g. 12 for $0.12/kWh). Used by the UI to surface a
 	// $/Year estimate next to the Load %; nil when the user hasn't set it.
 	CostCentsPerKWh *int `json:"cost_cents_per_kwh,omitempty"`
+	// HideIfNone hides the top-bar UPS widget while no UPS is detected.
+	// Kept on the server (not the browser) so it follows the server.
+	HideIfNone bool `json:"hide_if_none,omitempty"`
 	// --- Network Server extra fields ---
 	NUTServer *NUTServerConfig `json:"nut_server,omitempty"`
 	// --- Network Client fields ---

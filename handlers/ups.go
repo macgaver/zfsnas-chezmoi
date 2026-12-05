@@ -15,11 +15,14 @@ import (
 // When NUT is not installed but a battery is detected in /sys/class/power_supply,
 // the response is served from sysfs directly (battery_source=true).
 func HandleGetUPSStatus(appCfg *config.AppConfig) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+	return func(rw http.ResponseWriter, r *http.Request) {
+		// Every answer carries the widget preference, so the top bar knows
+		// whether to hide itself while no UPS is detected.
+		w := upsStatusWriter{rw, appCfg.UPS.HideIfNone}
 		if !system.UPSPrereqsInstalled() {
 			// Fall back to sysfs battery if present.
 			if bat := system.QuerySysBattery(); bat != nil {
-				jsonOK(w, map[string]interface{}{
+				w.send(map[string]interface{}{
 					"installed":      false,
 					"enabled":        true,
 					"battery_source": true,
@@ -27,7 +30,7 @@ func HandleGetUPSStatus(appCfg *config.AppConfig) http.HandlerFunc {
 				})
 				return
 			}
-			jsonOK(w, map[string]interface{}{"installed": false})
+			w.send(map[string]interface{}{"installed": false})
 			return
 		}
 		mode := appCfg.UPS.Mode
@@ -37,7 +40,7 @@ func HandleGetUPSStatus(appCfg *config.AppConfig) http.HandlerFunc {
 		noDevice := appCfg.UPS.UPSName == "" && (mode == "standalone" || mode == "network_server")
 		noRemote := mode == "network_client" && (appCfg.UPS.NUTClient == nil || appCfg.UPS.NUTClient.Host == "")
 		if !appCfg.UPS.Enabled || noDevice || noRemote {
-			jsonOK(w, map[string]interface{}{"installed": true, "enabled": false})
+			w.send(map[string]interface{}{"installed": true, "enabled": false})
 			return
 		}
 		var status *system.UPSStatus
@@ -51,14 +54,14 @@ func HandleGetUPSStatus(appCfg *config.AppConfig) http.HandlerFunc {
 			status, err = system.QueryUPS(appCfg.UPS.UPSName)
 		}
 		if err != nil {
-			jsonOK(w, map[string]interface{}{
+			w.send(map[string]interface{}{
 				"installed": true,
 				"enabled":   true,
 				"error":     err.Error(),
 			})
 			return
 		}
-		jsonOK(w, map[string]interface{}{
+		w.send(map[string]interface{}{
 			"installed": true,
 			"enabled":   true,
 			"status":    status,
@@ -106,6 +109,7 @@ func HandleUpdateUPSConfig(appCfg *config.AppConfig) http.HandlerFunc {
 		cfg.MonitorPassword = appCfg.UPS.MonitorPassword
 		cfg.NominalPowerW = appCfg.UPS.NominalPowerW
 		cfg.CostCentsPerKWh = appCfg.UPS.CostCentsPerKWh
+		cfg.HideIfNone = appCfg.UPS.HideIfNone
 		if cfg.UPSName == "" {
 			cfg.UPSName = appCfg.UPS.UPSName
 		}
@@ -297,6 +301,51 @@ func HandleSetNominalPower(appCfg *config.AppConfig) http.HandlerFunc {
 			Target: "ups_nominal_power",
 		})
 		jsonOK(w, map[string]bool{"ok": true})
+	}
+}
+
+// upsStatusWriter adds hide_if_none to every GET /api/ups/status answer.
+type upsStatusWriter struct {
+	w    http.ResponseWriter
+	hide bool
+}
+
+func (u upsStatusWriter) send(v map[string]interface{}) {
+	v["hide_if_none"] = u.hide
+	jsonOK(u.w, v)
+}
+
+// HandleSetUPSHideIfNone stores whether the top-bar UPS widget hides itself
+// while no UPS is detected.
+// PUT /api/ups/hide-if-none  Body: {"hide": true}
+func HandleSetUPSHideIfNone(appCfg *config.AppConfig) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Hide *bool `json:"hide"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Hide == nil {
+			jsonErr(w, http.StatusBadRequest, "body must be {\"hide\": true|false}")
+			return
+		}
+		appCfg.UPS.HideIfNone = *req.Hide
+		if err := config.SaveAppConfig(appCfg); err != nil {
+			jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		sess := MustSession(r)
+		detail := "show the UPS widget always"
+		if *req.Hide {
+			detail = "hide the UPS widget while no UPS is detected"
+		}
+		audit.Log(audit.Entry{
+			User:    sess.Username,
+			Role:    sess.Role,
+			Action:  audit.ActionUpdateSettings,
+			Result:  audit.ResultOK,
+			Target:  "ups_hide_if_none",
+			Details: detail,
+		})
+		jsonOK(w, map[string]bool{"ok": true, "hide": *req.Hide})
 	}
 }
 

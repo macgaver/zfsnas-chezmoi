@@ -154,6 +154,11 @@ func main() {
 	// configuration. In the background: it waits on systemd and the pool.
 	go system.ReapplyS3AtStartup(&appCfg.MinIO, absConfig)
 
+	// USB appliance: memory compression and swappiness live in /etc, which
+	// the image resets at every boot; restore the copies kept in the config dir.
+	system.SetApplianceSysFilesDir(absConfig)
+	go system.ReapplyApplianceSysFilesAtStartup()
+
 	// SDN rule hit sparklines (Firewall → Rules); no-op without the table.
 	system.StartSDNCounterSampler()
 	// Firewall traffic statistics (idles while the feature is disabled).

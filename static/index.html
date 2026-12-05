@@ -32671,11 +32671,34 @@ async function redetectUPS() {
 
 // ── UPS widget visibility preference ─────────────────────────────────────────
 
-// "Hide if no UPS Detected" — opt-in, remembered per browser alongside the
-// other view toggles (theme, service view). Off by default: a host with NUT
-// installed but nothing plugged in keeps showing the widget until the user
+// "Hide if no UPS Detected" — opt-in, kept on the server (UPS config
+// hide_if_none, sent with every /api/ups/status answer) so it follows the
+// server across browsers, reboots and relay views. Off by default: a host with
+// NUT installed but nothing plugged in keeps showing the widget until the user
 // asks for it to go away, and can always turn it back on from the same menu.
-let _upsHideIfNone = (() => { try { return localStorage.getItem('znas_ups_hide_if_none') === '1'; } catch { return false; } })();
+let _upsHideIfNone = false;
+// Older builds kept the choice in this browser only; an admin's first status
+// poll moves it to the server once, then the browser copy is dropped.
+let _upsHideLegacyChecked = false;
+function _upsMigrateLegacyHide(d) {
+  if (_upsHideLegacyChecked) return;
+  _upsHideLegacyChecked = true;
+  let legacy = null;
+  try { legacy = localStorage.getItem('znas_ups_hide_if_none'); } catch (_) { return; }
+  if (legacy === null) return;
+  if (!currentUser || currentUser.role !== 'admin') return;
+  try { localStorage.removeItem('znas_ups_hide_if_none'); } catch (_) {}
+  if (legacy === '1' && !d.hide_if_none) {
+    _upsHideIfNone = true;
+    _upsSaveHideIfNone(true);
+  }
+}
+function _upsSaveHideIfNone(hide) {
+  return fetch('/api/ups/hide-if-none', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ hide: !!hide }),
+  });
+}
 
 // A UPS counts as detected when the host actually reports one: a live status
 // reading, or a configured UPS that is currently erroring. The error case stays
@@ -32693,10 +32716,21 @@ function _upsHideIfNoneMenuItem() {
   return `<button onclick="upsToggleHideIfNone()" title="Hide the top-right UPS widget while no UPS is detected.&#10;&#10;A UPS that is configured but currently erroring still shows, so a failing unit is never hidden from you.&#10;&#10;Untick here at any time to bring the widget back." style="display:block;width:100%;padding:9px 14px;text-align:left;background:none;border:none;color:var(--text-1);cursor:pointer;font-size:13px;" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background='none'">${mark} Hide if no UPS Detected</button>`;
 }
 
-function upsToggleHideIfNone() {
-  _upsHideIfNone = !_upsHideIfNone;
-  try { localStorage.setItem('znas_ups_hide_if_none', _upsHideIfNone ? '1' : '0'); } catch (_) {}
+async function upsToggleHideIfNone() {
+  const want = !_upsHideIfNone;
   _closeOptFeatMenus();
+  try {
+    const r = await _upsSaveHideIfNone(want);
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}));
+      showToast(e.error || 'Could not save the UPS widget setting.', 'error');
+      return;
+    }
+  } catch (_) {
+    showToast('Could not save the UPS widget setting.', 'error');
+    return;
+  }
+  _upsHideIfNone = want;
   const dd = document.getElementById('ups-svc-dropdown');
   if (dd) dd.classList.add('hidden');
   pollUPSTopbar(); // apply now rather than waiting out the 15 s poll
@@ -32716,6 +32750,8 @@ async function pollUPSTopbar() {
     const r = await fetch('/api/ups/status');
     if (!r.ok) return;
     const d = await r.json();
+    _upsHideIfNone = !!d.hide_if_none;
+    _upsMigrateLegacyHide(d);
     if (!d.installed && !d.battery_source) {
       if (widget) widget.style.display = 'none';
       return;
