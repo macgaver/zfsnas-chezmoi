@@ -659,8 +659,18 @@ var ifupdownInstalled = func() bool {
 
 // rewriteIfaceStanzaStatic replaces (or appends) the `iface <name> inet ...`
 // stanza in an /etc/network/interfaces file with a static configuration,
-// preserving every other stanza. The matched stanza's indented option lines are
-// dropped and replaced with ours; the `auto <name>` line is ensured.
+// preserving every other stanza. In the matched stanza only the addressing
+// options are replaced with ours; the others (bridge_ports, bridge_stp,
+// pre-up, mtu…) are kept — dropping bridge_ports left a bridge such as the
+// appliance's vmbr0 uncreatable at the next boot, and the host offline.
+// The `auto <name>` line is ensured.
+// staticAddrOption: the stanza options a static rewrite replaces.
+var staticAddrOption = map[string]bool{
+	"address": true, "netmask": true, "gateway": true, "broadcast": true, "network": true,
+	"pointopoint": true, "dns-nameservers": true, "dns-search": true, "dns-domain": true,
+	"hostname": true, "metric": true,
+}
+
 func rewriteIfaceStanzaStatic(content, iface, addrCIDR, gateway string, dns []string) string {
 	var block strings.Builder
 	block.WriteString("auto " + iface + "\n")
@@ -685,18 +695,27 @@ func rewriteIfaceStanzaStatic(content, iface, addrCIDR, gateway string, dns []st
 			continue // our block re-adds the auto line
 		}
 		if ifaceRe.MatchString(ln) {
-			if !replaced {
-				out = append(out, strings.TrimRight(block.String(), "\n"))
-				replaced = true
-			}
-			// Skip this iface line and its indented option lines.
+			// Walk this iface line's indented option lines, keeping the
+			// non-addressing ones.
+			var kept []string
 			for i+1 < len(lines) {
 				nxt := lines[i+1]
 				if nxt == "" || (len(nxt) > 0 && (nxt[0] == ' ' || nxt[0] == '\t')) {
 					i++
+					if f := strings.Fields(nxt); len(f) > 0 && !staticAddrOption[f[0]] && !strings.Contains(nxt, "disable_ipv6") {
+						kept = append(kept, nxt)
+					}
 					continue
 				}
 				break
+			}
+			if !replaced {
+				blk := strings.TrimRight(block.String(), "\n")
+				if len(kept) > 0 {
+					blk += "\n" + strings.Join(kept, "\n")
+				}
+				out = append(out, blk, "")
+				replaced = true
 			}
 			continue
 		}
