@@ -68,8 +68,9 @@
     if (typeof window.closeUserMenu === 'function') window.closeUserMenu();
   };
   window.getHeaderMode = () => mode;
-  // Per-server header (user settings): switches without touching this
-  // device's saved default.
+  // The signed-in user's header on this device (index.html picks it, per
+  // user and per server): switches without touching the browser-wide
+  // "last used" value painted before login.
   window.applyHeaderMode = function (m) { if (MODES.includes(m) && m !== mode) applyMode(m); };
 
   function savedMode() {

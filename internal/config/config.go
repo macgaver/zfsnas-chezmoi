@@ -693,8 +693,10 @@ type UserPreferences struct {
 	FWMapStyle string `json:"fw_map_style,omitempty"`
 	// Per-server look. ThemePerServer: each server viewed (directly or in
 	// relay mode) gets back the theme last picked there on this device (kept
-	// in the browser). HeaderPerServer: each server gets back the top header
-	// last used there by this user, kept here keyed by server hostname.
+	// in the browser). HeaderPerServer: same for the top header, also kept
+	// in the browser (per device and user). HeaderModeByServer is where
+	// older versions kept that header, for every device at once: read once
+	// as a starting point on a device that has none, never written now.
 	ThemePerServer     bool              `json:"theme_per_server,omitempty"`
 	HeaderPerServer    bool              `json:"header_per_server,omitempty"`
 	HeaderModeByServer map[string]string `json:"header_mode_by_server,omitempty"`

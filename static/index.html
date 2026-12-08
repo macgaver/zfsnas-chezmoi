@@ -4926,7 +4926,7 @@
             <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:16px;cursor:pointer;">
               <input type="checkbox" id="us-header-per-server" style="margin-top:2px;">
               <span><span style="font-size:13px;">A different top header on each server</span>
-                <span style="display:block;font-size:11px;color:var(--text-3);margin-top:2px;">Each server comes back with the top header you last used there, directly or through InterLink.</span></span>
+                <span style="display:block;font-size:11px;color:var(--text-3);margin-top:2px;">Each server, including one you view through InterLink, comes back with the top header you last used there on this device.</span></span>
             </label>
             <div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.07em;margin:4px 0 8px;">Dialogs</div>
             <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:16px;cursor:pointer;">
@@ -40252,17 +40252,48 @@ function _rememberServerTheme(theme) {
   const k = _themeSrvKey();
   if (k) { try { localStorage.setItem(k, theme); } catch (_) {} }
 }
-function _rememberServerHeader(mode) {
-  const p = currentUser && currentUser.preferences, h = window._serverHostname || '';
-  if (!p || !h || !mode) return;
-  p.header_mode_by_server = Object.assign({}, p.header_mode_by_server || {}, { [h]: mode });
-  fetch('/api/prefs', { method: 'PUT', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ header_mode_by_server: { [h]: mode } }) }).catch(() => {});
+// The top header is kept per device AND per user (browser storage): the
+// same account may want a compact header in the iOS app and the full one in
+// a desktop browser. With "a different top header on each server" it is
+// also kept per server. net-header.js paints the last header used in this
+// browser (any user) before login; _applyPerServerLook then switches to the
+// signed-in user's own choice.
+function _headerUserKey() {
+  return currentUser ? `znas_header_mode:${currentUser.username}` : '';
 }
+function _headerSrvKey() {
+  const h = window._serverHostname || '';
+  return h && currentUser ? `znas_header_srv:${currentUser.username}:${h}` : '';
+}
+function _lsGet(k) { try { return k ? (localStorage.getItem(k) || '') : ''; } catch (_) { return ''; } }
+function _lsSet(k, v) { if (k && v) { try { localStorage.setItem(k, v); } catch (_) {} } }
+function _rememberServerHeader(mode) { _lsSet(_headerSrvKey(), mode); }
 window._onHeaderModeSet = function (mode) {
+  _lsSet(_headerUserKey(), mode);
   const p = currentUser && currentUser.preferences;
   if (p && p.header_per_server) _rememberServerHeader(mode);
 };
+// The header this user gets on this device for the server being viewed.
+// Older versions kept the per-server choice in the user's preferences (the
+// same on every device): used once as a starting point, then copied here.
+function _headerForThisDevice() {
+  const p = (currentUser && currentUser.preferences) || {};
+  if (p.header_per_server) {
+    let m = _lsGet(_headerSrvKey());
+    if (!m) {
+      m = (p.header_mode_by_server || {})[window._serverHostname || ''] || '';
+      if (m) _rememberServerHeader(m);
+    }
+    if (m) return m;
+  }
+  let m = _lsGet(_headerUserKey());
+  if (!m && typeof window.getHeaderMode === 'function') {
+    // First visit of this user on this device: keep what is shown.
+    m = window.getHeaderMode();
+    _lsSet(_headerUserKey(), m);
+  }
+  return m;
+}
 // Called once the viewed server is known: at boot and after each relay switch.
 function _applyPerServerLook() {
   const p = (currentUser && currentUser.preferences) || {};
@@ -40277,8 +40308,8 @@ function _applyPerServerLook() {
       _themeChangedRedraw();
     }
   }
-  if (p.header_per_server && typeof window.applyHeaderMode === 'function') {
-    const m = (p.header_mode_by_server || {})[window._serverHostname || ''];
+  if (typeof window.applyHeaderMode === 'function') {
+    const m = _headerForThisDevice();
     if (m) window.applyHeaderMode(m);
   }
 }
