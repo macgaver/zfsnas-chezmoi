@@ -7,10 +7,13 @@
 # otherwise force a netplan→ifupdown migration first. Shipping the migrated
 # shape means the appliance is already in its final state on first boot.
 #
-# Every physical NIC that has LINK gets a `vmbrN` bridge which owns the DHCP
-# lease, with the NIC enslaved and address-less — a guest attached to vmbr0
-# then sits directly on the LAN with no further setup. A NIC without link gets
-# a plain DHCP stanza so plugging a cable in later still works.
+# Every physical NIC gets a `vmbrN` bridge which owns the DHCP lease, with the
+# NIC enslaved and address-less — a guest attached to vmbr0 then sits directly
+# on the LAN with no further setup. Ports with link are numbered first (vmbr0
+# is the one cabled at install time). A port without link is bridged too: its
+# bridge waits for the cable exactly like a plain DHCP stanza would, and a
+# slow PHY (some take more than the wait below to negotiate) no longer leaves
+# the box without a LAN bridge for good — the file is only generated once.
 #
 # Runs once. /etc/network is bind-mounted from the persist store, so the marker
 # and the generated file survive reboots and a static IP configured later from
@@ -58,26 +61,34 @@ sleep 2   # let the remaining ports settle so a second NIC is not missed
     echo ""
 } > "$IF_FILE"
 
-idx=0
+# Linked ports first, then the others.
+linked=""; unlinked=""
 for n in $nics; do
     if [ "$(cat "/sys/class/net/$n/carrier" 2>/dev/null || echo 0)" = "1" ]; then
-        br="vmbr$idx"; idx=$((idx + 1))
-        # `auto`, not allow-hotplug: networking.service brings everything up
-        # through a single `ifup -a` path, which the bridge stanzas require.
-        # The member NIC is `inet manual` — it must NOT take an address of its
-        # own, or the host ends up with two DHCP clients on one link.
-        { printf 'auto %s\niface %s inet manual\n' "$n" "$n"; v6off "$n"; echo; } >> "$IF_FILE"
-        # No `hwaddress ether` and no `bridge-vlan-aware`: on kernel >= 7 both
-        # break bridge bring-up on Ubuntu 26.04 (see bridgeKernelStanzaTail —
-        # the appliance always ships a 7.x kernel, so the safe shape is the
-        # only one emitted here).
-        { printf 'auto %s\niface %s inet dhcp\n    bridge_ports %s\n    bridge_stp off\n    bridge_fd 0\n' \
-            "$br" "$br" "$n"; v6off "$br"; echo; } >> "$IF_FILE"
-        log "$n has link — bridged as $br (bridge holds the DHCP lease)"
+        linked="$linked $n"
     else
-        { printf 'auto %s\niface %s inet dhcp\n' "$n" "$n"; v6off "$n"; echo; } >> "$IF_FILE"
-        log "$n has no link — plain DHCP, no bridge"
+        unlinked="$unlinked $n"
     fi
+done
+
+idx=0
+for n in $linked $unlinked; do
+    br="vmbr$idx"; idx=$((idx + 1))
+    # `auto`, not allow-hotplug: networking.service brings everything up
+    # through a single `ifup -a` path, which the bridge stanzas require.
+    # The member NIC is `inet manual` — it must NOT take an address of its
+    # own, or the host ends up with two DHCP clients on one link.
+    { printf 'auto %s\niface %s inet manual\n' "$n" "$n"; v6off "$n"; echo; } >> "$IF_FILE"
+    # No `hwaddress ether` and no `bridge-vlan-aware`: on kernel >= 7 both
+    # break bridge bring-up on Ubuntu 26.04 (see bridgeKernelStanzaTail —
+    # the appliance always ships a 7.x kernel, so the safe shape is the
+    # only one emitted here).
+    { printf 'auto %s\niface %s inet dhcp\n    bridge_ports %s\n    bridge_stp off\n    bridge_fd 0\n' \
+        "$br" "$br" "$n"; v6off "$br"; echo; } >> "$IF_FILE"
+    case " $linked " in
+        *" $n "*) log "$n has link — bridged as $br (bridge holds the DHCP lease)" ;;
+        *)        log "$n has no link yet — bridged as $br (DHCP once a cable is in)" ;;
+    esac
 done
 
 : > "$MARKER"

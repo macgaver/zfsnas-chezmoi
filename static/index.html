@@ -4804,6 +4804,21 @@
         </div>
       </div>
 
+      <div class="modal-backdrop hidden" id="modal-lan-bridge" onclick="if(event.target===this)closeLANBridgeModal()">
+        <div class="modal" style="max-width:520px;">
+          <div class="modal-header">
+            <h3>LAN bridge on <span id="lanbr-nic" style="font-family:monospace;font-size:14px;"></span></h3>
+            <button class="modal-close" onclick="closeLANBridgeModal()"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+          </div>
+          <div id="lanbr-alert" class="alert alert-error hidden" style="margin:0 24px 8px;"></div>
+          <div id="lanbr-body" style="padding:0 24px 16px;font-size:13px;color:var(--text-2);line-height:1.5;"></div>
+          <div class="modal-footer">
+            <button class="btn btn-ghost" onclick="closeLANBridgeModal()">Cancel</button>
+            <button class="btn btn-primary" id="lanbr-submit" onclick="submitLANBridge()">Create bridge</button>
+          </div>
+        </div>
+      </div>
+
       <!-- User Settings modal -->
       <div class="modal-backdrop hidden" id="modal-user-settings" onclick="if(event.target===this)document.getElementById('modal-user-settings').classList.add('hidden')">
         <div class="modal" style="max-width:480px;">
@@ -66420,6 +66435,15 @@ function togglePhysicalIfaceBurger(e, name) {
   b.textContent = 'Edit MTU';
   b.addEventListener('click', () => { _closeNetMenus(); openMTUEditModal(name); });
   dd.appendChild(b);
+  // A port no bridge holds yet: offer to make it one, so guests can sit on
+  // its network (Incus itself refuses a port that carries an address).
+  const bridged = (_lxdNetworksCache || []).some(n => (n.ports || []).includes(name));
+  if (!bridged) {
+    const lb = document.createElement('button');
+    lb.textContent = 'Make LAN bridge for VMs…';
+    lb.addEventListener('click', () => { _closeNetMenus(); openLANBridgeModal(name); });
+    dd.appendChild(lb);
+  }
   document.body.appendChild(dd);
   dd.style.position = 'fixed';
   const rect = e.currentTarget.getBoundingClientRect();
@@ -66428,6 +66452,68 @@ function togglePhysicalIfaceBurger(e, name) {
   _openNetMenu = dd;
   const close = () => { _closeNetMenus(); document.removeEventListener('click', close); };
   setTimeout(() => document.addEventListener('click', close), 0);
+}
+
+// ── LAN bridge on a physical port ─────────────────────────────────────────
+let _lanBrPlan = null;
+function closeLANBridgeModal() { document.getElementById('modal-lan-bridge').classList.add('hidden'); }
+async function openLANBridgeModal(nic) {
+  _lanBrPlan = null;
+  document.getElementById('lanbr-nic').textContent = ifLabel(nic);
+  const al = document.getElementById('lanbr-alert'); al.classList.add('hidden');
+  const body = document.getElementById('lanbr-body');
+  const btn = document.getElementById('lanbr-submit');
+  body.innerHTML = '<div style="padding:12px 0;color:var(--text-3);">Checking the port…</div>';
+  btn.disabled = true;
+  document.getElementById('modal-lan-bridge').classList.remove('hidden');
+  try {
+    const r = await fetch('/api/lxd/lan-bridge/' + encodeURIComponent(nic));
+    const d = await r.json();
+    if (!r.ok) { body.innerHTML = ''; al.textContent = d.error || 'Not possible on this port'; al.classList.remove('hidden'); return; }
+    _lanBrPlan = d;
+  } catch (e) { body.innerHTML = ''; al.textContent = e.message; al.classList.remove('hidden'); return; }
+  const p = _lanBrPlan;
+  const opt = (val, title, sub, checked) => `<label style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:8px;margin-top:8px;cursor:pointer;">
+      <input type="radio" name="lanbr-mode" value="${val}" ${checked ? 'checked' : ''} style="margin-top:3px;">
+      <span><span style="color:var(--text-1);font-weight:600;">${title}</span><br><span style="font-size:12px;color:var(--text-3);">${sub}</span></span></label>`;
+  let opts = '';
+  if (p.address) {
+    opts += opt('static', `Keep ${esc(p.address)} (static)`,
+      `The server stays on this address${p.gateway ? ', gateway ' + esc(p.gateway) : ''}${(p.dns || []).length ? ', DNS ' + esc(p.dns.join(', ')) : ''}. `
+      + (p.dhcp ? 'It was given by DHCP: reserve it in your router so no other device gets it.' : ''), true);
+    opts += opt('dhcp', 'Use DHCP', 'The bridge has its own MAC address, so your router may give the server a different address: you would reopen the portal on that address.', false);
+  } else {
+    opts += opt('dhcp', 'Use DHCP', 'The bridge asks your router for an address.', true);
+    opts += opt('manual', 'No address', 'Only guests use this network; the server is reached through another port.', false);
+  }
+  body.innerHTML = `<p style="margin:4px 0 8px;">Creates <b style="font-family:monospace;">${esc(p.bridge)}</b>, a bridge holding ${esc(ifLabel(p.nic))}. VMs and containers attached to it sit directly on that network and get addresses from your router.</p>
+    ${p.address ? `<p style="margin:0 0 4px;">The server's address moves from ${esc(ifLabel(p.nic))} to ${esc(p.bridge)}. The connection drops for a few seconds while it switches.</p>` : ''}
+    ${opts}
+    <p style="margin:12px 0 0;font-size:12px;color:var(--text-3);">If ${esc(p.bridge)} has no address one minute after the switch, the previous settings are put back on their own.</p>`;
+  btn.disabled = false;
+}
+async function submitLANBridge() {
+  if (!_lanBrPlan) return;
+  const sel = document.querySelector('input[name="lanbr-mode"]:checked');
+  const mode = sel ? sel.value : 'dhcp';
+  const btn = document.getElementById('lanbr-submit');
+  const al = document.getElementById('lanbr-alert'); al.classList.add('hidden');
+  btn.disabled = true; btn.textContent = 'Creating…';
+  try {
+    const r = await fetch('/api/lxd/lan-bridge/' + encodeURIComponent(_lanBrPlan.nic), {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({mode})
+    });
+    const d = await r.json();
+    if (!r.ok) { al.textContent = d.error || 'Failed'; al.classList.remove('hidden'); return; }
+    closeLANBridgeModal();
+    const where = mode === 'static' ? ` The portal stays on ${d.address.split('/')[0]}.` : (mode === 'dhcp' && _lanBrPlan.address ? ' If this page stops answering, find the server\'s new address in your router.' : '');
+    showToast(`Switching ${_lanBrPlan.nic} to ${d.bridge} in the background.${where}`, 'success');
+    setTimeout(() => { try { loadLXDNetworks(); } catch (_) {} }, 15000);
+  } catch (e) {
+    al.textContent = e.message; al.classList.remove('hidden');
+  } finally {
+    btn.disabled = false; btn.textContent = 'Create bridge';
+  }
 }
 
 let _mtuEditIface = '';

@@ -125,6 +125,11 @@ func Validate(c *Config) error {
 	if st.ListenHTTPS() == st.ListenHTTP() {
 		add("settings.http_port", "HTTP and HTTPS need different ports")
 	}
+	if st.NoHTTP {
+		if ds := c.HTTP01Domains(); len(ds) > 0 {
+			add("settings.no_http", "port 80 is turned off in the Web Proxy settings, but %s proves ownership on port 80: switch it to the DNS method, or turn port 80 back on", strings.Join(ds, ", "))
+		}
+	}
 	seenIP := map[string]bool{}
 	for i, ip := range st.ListenIPs {
 		if a, err := netip.ParseAddr(ip); err != nil || !a.Is4() {

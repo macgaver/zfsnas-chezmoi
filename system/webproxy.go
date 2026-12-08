@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"zfsnas/internal/config"
@@ -522,6 +523,40 @@ func WebProxyInstanceTargets() []WebProxyInstanceTarget {
 
 var wpWatchOnce sync.Once
 
+// wpGeoConfigDir is the portal config dir, for the location-database hook.
+var wpGeoConfigDir atomic.Value // string
+
+// webProxyGeoUpdated renders the proxy again after the location databases
+// were refreshed, so the country lists nginx enforces come from the same
+// data the access log is labelled with. Only when the proxy is running and
+// an access group uses a country.
+func webProxyGeoUpdated() {
+	dir, _ := wpGeoConfigDir.Load().(string)
+	if dir == "" {
+		return
+	}
+	c, err := webproxy.Load(dir)
+	if err != nil || !c.Enabled || LoadWebProxyState(dir).UserStopped {
+		return
+	}
+	uses := false
+	for _, g := range c.Groups {
+		for _, e := range g.Entries {
+			if e.Match.Kind == webproxy.MatchCountry {
+				uses = true
+			}
+		}
+	}
+	if !uses {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	if _, err := WebProxySync(ctx, dir, nil); err != nil {
+		log.Printf("[webproxy] country lists after location update: %v", err)
+	}
+}
+
 // webProxyHealthy reports whether the live proxy looks right.
 func webProxyHealthy() (bool, string) {
 	st := WebProxyStatusNow()
@@ -541,6 +576,7 @@ func webProxyHealthy() (bool, string) {
 // by an update, lost in a restore…). Checks 1 minute after start, then every
 // 5 minutes. Every repair is logged.
 func StartWebProxyWatchdog(configDir string) {
+	wpGeoConfigDir.Store(configDir)
 	wpWatchOnce.Do(func() {
 		go func() {
 			time.Sleep(time.Minute)

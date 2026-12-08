@@ -1,10 +1,12 @@
 [Unit]
 Description=ZFS NAS appliance console banner
-After=network-online.target
-Wants=network-online.target
+# Starts as soon as the network file exists, NOT after network-online: the
+# console shows the wait live and the URL as soon as any port has an address
+# (network-online waits for every port, ~30 s per port without DHCP).
+After=zfsnas-netgen.service local-fs.target
 
 [Service]
-Type=oneshot
+Type=simple
 ExecStart=/usr/lib/zfsnas/firstboot-banner.sh --boot
 
 [Install]

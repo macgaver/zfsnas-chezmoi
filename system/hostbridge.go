@@ -199,7 +199,23 @@ func SetHostBridgeConfig(cfg HostBridgeConfig) error {
 	if err != nil {
 		return err
 	}
-	lines := strings.Split(string(data), "\n")
+	body, ok := rewriteBridgeAddressing(string(data), cfg)
+	if !ok {
+		return fmt.Errorf("%q is not defined in %s", cfg.Name, hostInterfacesPath)
+	}
+	if err := writeInterfacesFile(hostInterfacesPath, []byte(body)); err != nil {
+		return err
+	}
+	// Saved but not live: this is what makes "Apply now" available.
+	_ = os.WriteFile(netPendingMarker(cfg.Name), []byte(cfg.Mode+"\n"), 0644)
+	return nil
+}
+
+// rewriteBridgeAddressing replaces the addressing lines of one interface's
+// stanza in an interfaces file's content, keeping its other lines
+// (bridge_ports, stp, fd, post-up …). false when the interface has no stanza.
+func rewriteBridgeAddressing(content string, cfg HostBridgeConfig) (string, bool) {
+	lines := strings.Split(content, "\n")
 
 	var out []string
 	inStanza := false
@@ -249,16 +265,10 @@ func SetHostBridgeConfig(cfg HostBridgeConfig) error {
 		replaced = true
 	}
 	if !replaced {
-		return fmt.Errorf("%q is not defined in %s", cfg.Name, hostInterfacesPath)
+		return content, false
 	}
 
-	body := strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n"
-	if err := writeInterfacesFile(hostInterfacesPath, []byte(body)); err != nil {
-		return err
-	}
-	// Saved but not live: this is what makes "Apply now" available.
-	_ = os.WriteFile(netPendingMarker(cfg.Name), []byte(cfg.Mode+"\n"), 0644)
-	return nil
+	return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n", true
 }
 
 // renderBridgeStanza builds the replacement stanza, keeping the bridge's own

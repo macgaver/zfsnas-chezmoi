@@ -171,11 +171,16 @@ func SDNSetGeoDir(dir string) {
 		sdnGeo, sdnGeoStamp = nil, ""
 		r.Close()
 	}
+	replaced := old != nil && sdnGeo != nil
 	sdnGeoMu.Unlock()
 	if old != nil {
 		// A compile or a lookup may still hold the old resolver: close it
 		// once they are surely done with it.
 		time.AfterFunc(2*time.Minute, old.Close)
+	}
+	if replaced {
+		// New databases: the Web Proxy's country lists follow them.
+		go webProxyGeoUpdated()
 	}
 }
 

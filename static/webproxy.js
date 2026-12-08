@@ -774,7 +774,7 @@
           const hs = +body.querySelector('#wps-lhttps').value, hp = +body.querySelector('#wps-lhttp').value;
           if (!(hs >= 1 && hs <= 65535) || !(hp >= 1 && hp <= 65535)) { toast('Ports must be between 1 and 65535', 'error'); return; }
           if (hs === hp) { toast('HTTP and HTTPS need different ports', 'error'); return; }
-          Object.assign(payload, { listen_ips: lst.ips, listen_ifaces: lst.ifaces, https_port: hs, http_port: hp });
+          Object.assign(payload, { listen_ips: lst.ips, listen_ifaces: lst.ifaces, https_port: hs, http_port: hp, no_http: !!lst.no_http });
         }
         if (ldns && ldns.available) payload.local_dns = ldns.interfaces.filter(x => x.selected).map(x => ({ interface: x.id, ip: x.ip }));
         close();
@@ -794,11 +794,16 @@
       }
       const hsIn = body.querySelector('#wps-lhttps'), hpIn = body.querySelector('#wps-lhttp');
       const hs = hsIn ? +hsIn.value || 443 : lst.https_port, hp = hpIn ? +hpIn.value || 80 : lst.http_port;
+      const off80 = !!lst.no_http && !(lst.http01_domains || []).length;
       const row = (key, i, on, title, sub, tag) => `<div class="wp-set-row" style="padding:7px 0"><div data-${key}="${i}"></div>
           <div class="wp-set-t"><div style="font-size:13px;font-weight:600">${title}${tag ? ` <span class="wp-pill">${E(tag)}</span>` : ''}</div><div class="wp-sub">${sub}</div></div></div>`;
       let h = `<div class="fw-row2" style="margin:4px 0 6px">
           <div class="fw-field" style="margin:0">${lab('HTTPS port', 'HTTPS port', 'The port visitors connect to on the chosen addresses. 443 is the standard one: addresses then work without a port number.')}<input type="number" id="wps-lhttps" min="1" max="65535" value="${hs}"></div>
-          <div class="fw-field" style="margin:0">${lab('HTTP port', 'HTTP port', 'Plain HTTP: redirects visitors to HTTPS, and Let’s Encrypt’s port-80 check (domains without a DNS provider) arrives here. 80 is the standard one.')}<input type="number" id="wps-lhttp" min="1" max="65535" value="${hp}"></div></div>`;
+          <div class="fw-field" style="margin:0">${lab('HTTP port', 'HTTP port', 'Plain HTTP: redirects visitors to HTTPS, and Let’s Encrypt’s port-80 check (domains without a DNS provider) arrives here. 80 is the standard one.')}<input type="number" id="wps-lhttp" min="1" max="65535" value="${hp}" ${off80 ? 'disabled' : ''}></div></div>`;
+      const need80 = lst.http01_domains || [];
+      h += `<div class="wp-set-row" style="padding:7px 0${need80.length ? ';opacity:.5' : ''}"><div id="wps-no80"></div>
+          <div class="wp-set-t">${lab('Disable port 80', 'Disable port 80', 'Port 80 is only needed for domains whose certificate is checked on port 80 (domains without a DNS provider), and for the redirect from http:// to https://. With every domain checked through DNS, turning it off publishes no port 80 at all: no port on this server’s addresses and no Firewall forward. Visitors typing http:// then get no answer, and browsers try https:// first nowadays.')}
+          <div class="wp-sub">${need80.length ? `Needed for the certificate of ${E(need80.join(', '))} (checked on port 80): switch ${need80.length === 1 ? 'that domain' : 'those domains'} to a DNS provider first.` : off80 ? 'Port 80 is not published: only HTTPS is reachable.' : 'Not needed for certificates: every domain is checked through DNS.'}</div></div></div>`;
       h += `<div class="wp-sub" style="margin:8px 0 0;font-weight:600">Internet connection</div>`;
       if (!lst.firewall) h += `<div style="opacity:.5"><div class="wp-sub" style="padding:6px 0">${icon('info', 12)} With the Firewall feature, the proxy can listen directly on your internet connection (PPPoE included, even when its address changes).</div></div>`;
       else if (!lst.interfaces.length) h += `<div class="wp-sub" style="padding:6px 0">The Firewall has no internet interface.</div>`;
@@ -817,9 +822,9 @@
         g += `Your home internet router probably needs a <b>port forwarding</b> rule (often under NAT, Port forwarding or Virtual server):<div style="display:grid;grid-template-columns:auto auto auto;gap:2px 12px;margin:6px 0;font-family:monospace;font-size:12px">
           <span style="color:var(--text-3)">Public port</span><span></span><span style="color:var(--text-3)">To</span>
           <span>443</span><span>→</span><span>${E(at || 'this server')}:${hs}</span>
-          <span>80</span><span>→</span><span>${E(at || 'this server')}:${hp}</span></div>`;
+          ${off80 ? '' : `<span>80</span><span>→</span><span>${E(at || 'this server')}:${hp}</span>`}</div>`;
         if (hs !== 443 || hp !== 80) g += `If your internet provider blocks 443, forward another public port (e.g. 9443) to ${E(at || 'this server')}:${hs} and set it on your domains (Domains &amp; certs → domain → Advanced → Public HTTPS port). `;
-        g += 'Port 80 is needed only for domains checked on port 80, and for the redirect from http://.';
+        g += off80 ? 'Port 80 is disabled: remove any port 80 forward from your router.' : 'Port 80 is needed only for domains checked on port 80, and for the redirect from http://.';
       }
       h += `<div class="wp-hint" style="align-items:flex-start;white-space:normal;margin-top:8px">${icon('globe', 12)}<span>${g}</span></div>`;
       box.innerHTML = h;
@@ -829,6 +834,9 @@
         toggle(el, lst.ips.includes(a.ip), v => { lst.ips = v ? [...lst.ips, a.ip] : lst.ips.filter(y => y !== a.ip); drawListen(); }); });
       box.querySelector('#wps-lhttps').onchange = drawListen;
       box.querySelector('#wps-lhttp').onchange = drawListen;
+      const no80 = box.querySelector('#wps-no80');
+      if ((lst.http01_domains || []).length) no80.innerHTML = '<div class="fw-toggle" role="switch" aria-checked="false" aria-disabled="true"></div>';
+      else toggle(no80, off80, v => { lst.no_http = v; drawListen(); });
     };
     api('GET', '/api/webproxy/listen').then(r => {
       lst = r.ok ? r.data : null;

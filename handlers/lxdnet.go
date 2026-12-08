@@ -367,3 +367,41 @@ func HandleDeleteStoragePool(w http.ResponseWriter, r *http.Request) {
 	audit.Log(audit.Entry{User: sess.Username, Role: sess.Role, Action: audit.ActionLXDStorageDelete, Target: name, Result: audit.ResultOK})
 	jsonOK(w, map[string]string{"ok": "deleted"})
 }
+
+// HandlePlanLANBridge describes turning a physical port into a LAN bridge.
+// GET /api/lxd/lan-bridge/{nic}
+func HandlePlanLANBridge(w http.ResponseWriter, r *http.Request) {
+	p, err := system.PlanLANBridge(mux.Vars(r)["nic"])
+	if err != nil {
+		jsonErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	jsonOK(w, p)
+}
+
+// HandleCreateLANBridge moves a physical port into a new host bridge (vmbrN)
+// carrying its address, so guests can sit on that network. Applied in the
+// background; rolled back on its own when the bridge gets no address.
+// POST /api/lxd/lan-bridge/{nic}  {"mode":"static"|"dhcp"|"manual"}
+func HandleCreateLANBridge(w http.ResponseWriter, r *http.Request) {
+	sess := MustSession(r)
+	nic := mux.Vars(r)["nic"]
+	var req struct {
+		Mode string `json:"mode"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	p, err := system.CreateLANBridge(nic, req.Mode)
+	if err != nil {
+		audit.Log(audit.Entry{User: sess.Username, Role: sess.Role, Action: audit.ActionHostBridgeEdit,
+			Target: nic, Result: audit.ResultError, Details: "LAN bridge: " + err.Error()})
+		jsonErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	audit.Log(audit.Entry{User: sess.Username, Role: sess.Role, Action: audit.ActionHostBridgeEdit,
+		Target: p.Bridge, Result: audit.ResultOK,
+		Details: fmt.Sprintf("LAN bridge on %s, address %s %s", nic, p.Mode, p.Address)})
+	jsonOK(w, p)
+}

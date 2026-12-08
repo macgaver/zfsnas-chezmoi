@@ -162,8 +162,10 @@ func (g *wpIngester) observeAccess(e *webaccess.Event, c *webproxy.Config) {
 	if _, ok := w.FirstSeen[e.Host]; !ok {
 		w.FirstSeen[e.Host] = e.Time
 	}
-	// New country (allowed requests only: a refused probe is not a visit).
-	if public && e.CC != "" && !e.Local && !e.Blocked() && e.Status < 400 {
+	// New country: only a request that reached the site counts. Refusals,
+	// the port-80 redirect, certificate checks and sign-in prompts or pages
+	// are not visits (a scanner gets those without ever getting in).
+	if public && e.CC != "" && !e.Local && e.Decision == "allowed" && e.Status > 0 && e.Status < 400 {
 		m := w.Countries[e.Host]
 		if m == nil {
 			m = map[string]bool{}

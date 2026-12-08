@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -341,12 +342,20 @@ func LXDEnableCheckPrereqs() LXDEnablePrereqResult {
 	// up front — keeping the IP the host already has — sidesteps the churn
 	// entirely. Detection is renderer-agnostic: the live `ip -j addr` "dynamic"
 	// flag tells us whether the address came from DHCP.
+	//
+	// Ports the Firewall manages are left out (#204): enabling never bridges
+	// them (see withoutFirewallPorts), and a WAN on DHCP is normal — it
+	// would otherwise be picked as "primary" since it holds the default
+	// route, and the popup would offer to pin the ISP's lease as static.
 	if snap, err := primaryNetSnapshot(); err == nil && snap != nil {
 		if snap.IsDHCP {
 			res.StaticIPNote = "Primary interface " + snap.Name + " uses a DHCP address. A static IP is required before enabling virtualization — click \"Configure Static IP\"."
 		} else {
 			res.StaticIPOK = true
 		}
+	} else if errors.Is(err, errOnlyFirewallPorts) {
+		// Every addressed port is the Firewall's: nothing here gets bridged.
+		res.StaticIPOK = true
 	} else {
 		// Could not determine the primary interface — don't hard-block on a
 		// detection gap, but surface a note so the user knows it was skipped.
@@ -359,8 +368,12 @@ func LXDEnableCheckPrereqs() LXDEnablePrereqResult {
 	return res
 }
 
+// errOnlyFirewallPorts: every port with an address is managed by the Firewall.
+var errOnlyFirewallPorts = errors.New("only Firewall-managed ports carry an IPv4 address")
+
 // primaryNetSnapshot returns the live snapshot of the host's primary management
-// interface — the ether device carrying the default route with a global IPv4.
+// interface — the ether device carrying the default route with a global IPv4,
+// among the ports the Firewall does not manage.
 // Used by the static-IP prerequisite to detect DHCP and to pre-fill the
 // "Configure Static IP" popup.
 func primaryNetSnapshot() (*liveDeviceSnapshot, error) {
@@ -374,17 +387,9 @@ func primaryNetSnapshot() (*liveDeviceSnapshot, error) {
 	}
 	// Collect ether devices that carry a global IPv4 and are not enslaved to a
 	// bridge/bond (master set) — those are the management-NIC candidates.
-	var names []string
-	for _, ifc := range ifaces {
-		if ifc.LinkType != "ether" || ifc.Master != "" {
-			continue
-		}
-		for _, a := range ifc.AddrInfo {
-			if a.Family == "inet" && a.Scope == "global" {
-				names = append(names, ifc.IfName)
-				break
-			}
-		}
+	names, fwSkipped := primaryCandidateNames(ifaces, lxdFirewallOwned(), isInternalBridge)
+	if len(names) == 0 && fwSkipped {
+		return nil, errOnlyFirewallPorts
 	}
 	snaps, err := snapshotLiveNet(names)
 	if err != nil {
@@ -409,6 +414,44 @@ func primaryNetSnapshot() (*liveDeviceSnapshot, error) {
 		return fallback, nil
 	}
 	return nil, fmt.Errorf("no primary IPv4 interface found")
+}
+
+// primaryCandidateNames lists the ether devices that carry a global IPv4 and
+// are not enslaved to a bridge/bond (master set), minus the Firewall's ports
+// and the internal bridges with no physical port (host-nat: the guests' NAT
+// network, still there after an uninstall); fwSkipped tells whether a
+// Firewall port was left out.
+func primaryCandidateNames(ifaces []ipAddrLite, fwOwned map[string]bool, internal func(string) bool) (names []string, fwSkipped bool) {
+	for _, ifc := range ifaces {
+		if ifc.LinkType != "ether" || ifc.Master != "" || internal(ifc.IfName) {
+			continue
+		}
+		for _, a := range ifc.AddrInfo {
+			if a.Family == "inet" && a.Scope == "global" {
+				if fwOwned[ifc.IfName] {
+					fwSkipped = true
+				} else {
+					names = append(names, ifc.IfName)
+				}
+				break
+			}
+		}
+	}
+	return names, fwSkipped
+}
+
+// isInternalBridge: a bridge none of whose ports is a physical NIC.
+func isInternalBridge(name string) bool {
+	if _, err := os.Stat("/sys/class/net/" + name + "/bridge"); err != nil {
+		return false
+	}
+	ports, _ := os.ReadDir("/sys/class/net/" + name + "/brif")
+	for _, p := range ports {
+		if _, err := os.Stat("/sys/class/net/" + p.Name() + "/device"); err == nil {
+			return false
+		}
+	}
+	return true
 }
 
 // EnableNetConfig is the pre-fill payload for the "Configure Static IP" popup:
@@ -2073,6 +2116,12 @@ func detectBridgeCandidates() ([]bridgeCandidate, error) {
 // a manual NIC stanza + bridge stanza for each candidate, preserving
 // dns-nameservers, dns-search, and mtu from the original NIC stanza.
 func rewriteInterfacesForBridges(content string, candidates []bridgeCandidate) string {
+	return rewriteInterfacesForBridgesK(content, candidates, kernelGTE7())
+}
+
+// rewriteInterfacesForBridgesK is rewriteInterfacesForBridges for a given
+// kernel shape (k7: kernel >= 7).
+func rewriteInterfacesForBridgesK(content string, candidates []bridgeCandidate, k7 bool) string {
 	nicSet := map[string]bool{}
 	for _, c := range candidates {
 		nicSet[c.NIC] = true
@@ -2188,7 +2237,7 @@ func rewriteInterfacesForBridges(content string, candidates []bridgeCandidate) s
 		if meta != nil && meta.mtu != "" {
 			bridgeBlock += fmt.Sprintf("    mtu %s\n", meta.mtu)
 		}
-		bridgeBlock += bridgeKernelStanzaTail(c, kernelGTE7())
+		bridgeBlock += bridgeKernelStanzaTail(c, k7)
 		bridgeBlock += ipv6OffLine(c.Bridge)
 		result += nicBlock + bridgeBlock
 	}

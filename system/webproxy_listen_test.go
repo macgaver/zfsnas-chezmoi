@@ -56,6 +56,36 @@ func TestWebProxyFirewallForwards(t *testing.T) {
 	}
 }
 
+// Port 80 turned off: no port 80 anywhere, unless a domain still proves
+// ownership on port 80 (then it stays published, and validation refuses the
+// setting).
+func TestWebProxyNoHTTP(t *testing.T) {
+	c := &webproxy.Config{Enabled: true}
+	c.Settings.NoHTTP = true
+	c.Settings.LocalDNS = []webproxy.LocalDNSTarget{{Interface: "lan", IP: "192.168.2.254"}}
+	if got := pubsString(webProxyPubs(c, "192.168.2.3")); got != "192.168.2.3:443>443 192.168.2.254:443>443 " {
+		t.Errorf("no port 80: %s", got)
+	}
+	c.Settings.ListenIfaces = []string{"pppoe0"}
+	if f := webProxyFirewallForwards(c, "10.1.1.5"); len(f) != 1 || f[0].TargetPort != 443 {
+		t.Errorf("forwards without port 80: %+v", f)
+	}
+	if err := webproxy.Validate(c); err != nil && strings.Contains(err.Error(), "port 80 is turned off") {
+		t.Errorf("no HTTP-01 domain: setting must be accepted: %v", err)
+	}
+
+	c.Domains = []webproxy.Domain{{Name: "example.com", Challenge: webproxy.ChallengeHTTP01}}
+	if !c.HTTPOpen() {
+		t.Error("an HTTP-01 domain keeps port 80 open")
+	}
+	if f := webProxyFirewallForwards(c, "10.1.1.5"); len(f) != 2 {
+		t.Errorf("HTTP-01 domain: port 80 forward kept: %+v", f)
+	}
+	if err := webproxy.Validate(c); err == nil || !strings.Contains(err.Error(), "example.com proves ownership on port 80") {
+		t.Errorf("HTTP-01 domain with port 80 off must be refused, got %v", err)
+	}
+}
+
 func TestListenSettingsValidation(t *testing.T) {
 	c := &webproxy.Config{Settings: webproxy.Settings{HTTPSPort: 8080, HTTPPort: 8080, ListenIPs: []string{"x", "10.0.0.1", "10.0.0.1"}}}
 	err := webproxy.Validate(c)

@@ -233,6 +233,7 @@ server {
     set $znas_host "nas";
     set $znas_decision "redirect";
     set $znas_fuser "";
+    include /etc/nginx/znas.d/g20261201-1/lists/cloudflare-realip.conf;
     location ^~ /.well-known/acme-challenge/ {
         set $znas_decision "acme";
         root /var/www/acme;
@@ -240,6 +241,22 @@ server {
         try_files $uri =404;
     }
     location / {
+        if ($znas_from_cf = 0) {
+            set $znas_decision "not_cloudflare";
+            return 403;
+        }
+        if ($znas_banned) {
+            set $znas_decision "banned";
+            return 403;
+        }
+        if ($znas_g_home = deny) {
+            set $znas_decision "group_deny";
+            return 403;
+        }
+        if ($znas_g_home = none) {
+            set $znas_decision "group";
+            return 403;
+        }
         return 301 https://$host$request_uri;
     }
 }
@@ -311,6 +328,18 @@ server {
         try_files $uri =404;
     }
     location / {
+        if ($znas_banned) {
+            set $znas_decision "banned";
+            return 403;
+        }
+        if ($znas_g_all = deny) {
+            set $znas_decision "group_deny";
+            return 403;
+        }
+        if ($znas_g_all = none) {
+            set $znas_decision "group";
+            return 403;
+        }
         return 301 https://$host:9443$request_uri;
     }
 }
@@ -362,6 +391,18 @@ server {
         try_files $uri =404;
     }
     location / {
+        if ($znas_banned) {
+            set $znas_decision "banned";
+            return 403;
+        }
+        if ($znas_g_all = deny) {
+            set $znas_decision "group_deny";
+            return 403;
+        }
+        if ($znas_g_all = none) {
+            set $znas_decision "group";
+            return 403;
+        }
         set $znas_decision "cert_pending";
         default_type text/plain;
         return 503 "This address is waiting for its certificate. Try again in a minute.";
@@ -384,6 +425,22 @@ server {
         try_files $uri =404;
     }
     location / {
+        if ($znas_banned) {
+            set $znas_decision "banned";
+            return 403;
+        }
+        if ($znas_g_family_login = deny) {
+            set $znas_decision "group_deny";
+            return 403;
+        }
+        if ($znas_g_family_login = none) {
+            set $znas_decision "group";
+            return 403;
+        }
+        if ($znas_reputation) {
+            set $znas_decision "reputation";
+            return 403;
+        }
         return 301 https://$host:9443$request_uri;
     }
 }

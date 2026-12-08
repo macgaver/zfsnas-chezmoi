@@ -51,6 +51,8 @@ type WebProxyListenView struct {
 	Ifaces     []string              `json:"ifaces"`
 	HTTPSPort  int                   `json:"https_port"`
 	HTTPPort   int                   `json:"http_port"`
+	NoHTTP     bool                  `json:"no_http"`
+	HTTP01     []string              `json:"http01_domains"` // domains that need port 80
 	PortalPort int                   `json:"portal_port"`
 }
 
@@ -143,6 +145,7 @@ func WebProxyListen(configDir string) WebProxyListenView {
 	info := webProxyInfo()
 	v := WebProxyListenView{IPs: append([]string{}, c.Settings.ListenIPs...), Ifaces: append([]string{}, c.Settings.ListenIfaces...),
 		HTTPSPort: c.Settings.ListenHTTPS(), HTTPPort: c.Settings.ListenHTTP(), PortalPort: WebProxyPortalPort,
+		NoHTTP: c.Settings.NoHTTP, HTTP01: c.HTTP01Domains(),
 		Addresses: []WebProxyListenAddr{}, Interfaces: []WebProxyListenIface{}}
 	v.PrimaryIP, _ = hostPrimaryIPv4()
 	if info.Running && info.IP != "" && !webProxyOnNATNetwork() {
@@ -248,15 +251,22 @@ func webProxyPubs(c *webproxy.Config, primary string) []wpPub {
 	if len(ips) == 0 && len(c.Settings.ListenIfaces) == 0 {
 		ips = []string{primary}
 	}
+	open80 := c.HTTPOpen() // off: no port 80 anywhere
 	for _, ip := range ips {
 		add(ip, https, 443)
-		add(ip, http, 80)
+		if open80 {
+			add(ip, http, 80)
+		}
 	}
 	for _, t := range c.Settings.LocalDNS {
 		add(t.IP, 443, 443)
-		add(t.IP, 80, 80)
+		if open80 {
+			add(t.IP, 80, 80)
+		}
 		add(t.IP, https, 443)
-		add(t.IP, http, 80)
+		if open80 {
+			add(t.IP, http, 80)
+		}
 	}
 	return out
 }
@@ -268,10 +278,13 @@ func webProxyFirewallForwards(c *webproxy.Config, proxyIP string) []NICPortForwa
 		return nil
 	}
 	ifs := append([]string{}, c.Settings.ListenIfaces...)
-	return []NICPortForward{
+	out := []NICPortForward{
 		{SourcePort: c.Settings.ListenHTTPS(), TargetPort: 443, Protocol: "tcp", TargetAddr: proxyIP, Interfaces: ifs},
-		{SourcePort: c.Settings.ListenHTTP(), TargetPort: 80, Protocol: "tcp", TargetAddr: proxyIP, Interfaces: ifs},
 	}
+	if c.HTTPOpen() {
+		out = append(out, NICPortForward{SourcePort: c.Settings.ListenHTTP(), TargetPort: 80, Protocol: "tcp", TargetAddr: proxyIP, Interfaces: ifs})
+	}
+	return out
 }
 
 // webProxySyncFirewallForwards publishes (or removes) the interface

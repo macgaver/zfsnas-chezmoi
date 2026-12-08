@@ -7,6 +7,9 @@
 # NIC and re-apply, so the box comes back even if bridging failed on this
 # hardware.
 set -u
+# A real LAN address only: the guests' NAT bridge (host-nat) has one of its
+# own at boot and used to make a box with no lease look connected.
+. /usr/lib/zfsnas/lan-ips.sh
 log() { echo "<4>zfsnas-netfallback: $*" > /dev/kmsg 2>/dev/null || echo "zfsnas-netfallback: $*"; }
 MARKER=/etc/network/.zfsnas-fallback-applied
 IF_FILE=/etc/network/interfaces
@@ -16,7 +19,7 @@ grep -q "bridge_ports" "$IF_FILE" 2>/dev/null || exit 0   # nothing bridged; not
 
 i=0
 while [ "$i" -lt 12 ]; do
-    if ip -4 -o addr show scope global 2>/dev/null | grep -q .; then
+    if [ -n "$(lan_ipv4s)" ]; then
         exit 0                                             # we have an address: all good
     fi
     i=$((i + 1)); sleep 5

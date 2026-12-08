@@ -323,6 +323,9 @@ type Settings struct {
 	ListenIfaces []string `json:"listen_ifaces,omitempty"`
 	HTTPSPort    int      `json:"https_port,omitempty"`
 	HTTPPort     int      `json:"http_port,omitempty"`
+	// NoHTTP: do not publish port 80 (no Incus port, no Firewall forward).
+	// Allowed only while no domain proves ownership on port 80 (HTTP-01).
+	NoHTTP bool `json:"no_http,omitempty"`
 
 	// Automatic blocking of addresses that probe or guess passwords on web
 	// addresses open beyond home (Web Proxy settings → Automatic blocking).
@@ -354,6 +357,23 @@ func (s Settings) ListenHTTP() int {
 		return s.HTTPPort
 	}
 	return 80
+}
+
+// HTTP01Domains lists the domains whose certificates are checked on port 80.
+func (c *Config) HTTP01Domains() []string {
+	var out []string
+	for _, d := range c.Domains {
+		if d.Challenge == ChallengeHTTP01 {
+			out = append(out, d.Name)
+		}
+	}
+	return out
+}
+
+// HTTPOpen reports whether port 80 is published: unless the admin turned it
+// off, and always while a domain needs it for its certificate.
+func (c *Config) HTTPOpen() bool {
+	return !c.Settings.NoHTTP || len(c.HTTP01Domains()) > 0
 }
 
 // LocalDNSTarget is one Firewall network (interface id) and the address of

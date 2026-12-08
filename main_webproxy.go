@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"zfsnas/internal/config"
+	"zfsnas/internal/sdn"
 	"zfsnas/internal/webproxy"
 	"zfsnas/system"
 )
@@ -28,6 +29,29 @@ func runWebProxySyncOnce(configDir string) int {
 	if appCfg, err := config.LoadAppConfig(); err == nil && appCfg.Port > 0 {
 		system.WebProxyPortalPort = appCfg.Port
 	}
+	// The saved location provider (DB-IP or MaxMind) is read from the config
+	// dir: without it this command reads DB-IP where the portal reads
+	// MaxMind, and renders other country lists than the portal.
+	system.SDNSetConfigDir(abs)
+	// Open the location databases the way the portal does, or the country
+	// lists would be rendered empty and refuse every visitor of a
+	// country-limited address. The proxy's own directory first (WebProxySync
+	// sets it again: no change then), then the Firewall's, which wins.
+	c, err := webproxy.Load(abs)
+	if err != nil {
+		fmt.Println("error:", err)
+		return 1
+	}
+	if c.Enabled {
+		system.SetWebProxyStatsDir(c.Settings.StatsDir)
+	}
+	if fw, err := (sdn.Store{Dir: abs}).LoadConfirmed(); err == nil && fw.Settings.StatsDir != "" {
+		system.SDNSetGeoDir(system.SDNGeoDir(fw.Settings.StatsDir))
+	}
+	if system.SDNGeo() == nil && webProxyUsesCountries(c) {
+		fmt.Println("error: the location database could not be opened, and an access group uses a country: not applying (the country would match nobody). Let the portal apply instead.")
+		return 1
+	}
 	warnings, err := system.WebProxySync(context.Background(), abs, func(s string) { fmt.Println(s) })
 	for _, w := range warnings {
 		fmt.Println("warning:", w)
@@ -39,6 +63,17 @@ func runWebProxySyncOnce(configDir string) int {
 	st := system.LoadWebProxyState(abs)
 	fmt.Printf("live generation: %s\n", st.Gen)
 	return 0
+}
+
+func webProxyUsesCountries(c *webproxy.Config) bool {
+	for _, g := range c.Groups {
+		for _, e := range g.Entries {
+			if e.Match.Kind == webproxy.MatchCountry {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // runWebProxyCredOnce implements -webproxy-cred: JSON credentials on stdin.

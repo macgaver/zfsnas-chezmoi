@@ -303,6 +303,7 @@ type wpSettingsBody struct {
 	ListenIfaces *[]string `json:"listen_ifaces"`
 	HTTPSPort    *int      `json:"https_port"`
 	HTTPPort     *int      `json:"http_port"`
+	NoHTTP       *bool     `json:"no_http"`
 	// Automatic blocking.
 	AutoBlock       *bool `json:"auto_block"`
 	BlockLogins     *int  `json:"block_logins"`
@@ -375,6 +376,10 @@ func HandleWebProxyPutSettings(w http.ResponseWriter, r *http.Request) {
 				c.Settings.HTTPPort = 0
 			}
 			parts = append(parts, fmt.Sprintf("http_port=%d", c.Settings.ListenHTTP()))
+		}
+		if b.NoHTTP != nil {
+			c.Settings.NoHTTP = *b.NoHTTP
+			parts = append(parts, fmt.Sprintf("no_http=%t", c.Settings.NoHTTP))
 		}
 		if b.LocalDNS != nil {
 			c.Settings.LocalDNS = *b.LocalDNS

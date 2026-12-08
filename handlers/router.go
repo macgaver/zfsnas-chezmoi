@@ -1265,6 +1265,10 @@ func NewRouter(staticFS fs.FS, readFile func(string) ([]byte, error), appCfg *co
 		RequireAuth(RequireNetView(http.HandlerFunc(HandleGetHostBridge)))).Methods("GET")
 	r.Handle("/api/lxd/host-bridges/{name}",
 		RequireAuth(RequirePermission("manage_networking")(http.HandlerFunc(HandleSetHostBridge)))).Methods("PUT")
+	r.Handle("/api/lxd/lan-bridge/{nic}",
+		RequireAuth(RequirePermission("manage_networking")(http.HandlerFunc(HandlePlanLANBridge)))).Methods("GET")
+	r.Handle("/api/lxd/lan-bridge/{nic}",
+		RequireAuth(RequirePermission("manage_networking")(http.HandlerFunc(HandleCreateLANBridge)))).Methods("POST")
 	r.Handle("/api/lxd/host-bridges/{name}/apply",
 		RequireAuth(RequirePermission("manage_networking")(http.HandlerFunc(HandleApplyHostBridge)))).Methods("POST")
 	r.Handle("/api/lxd/network-bridges/{name}/members",
