@@ -18,9 +18,12 @@ func Reboot() error {
 
 // Shutdown schedules an immediate system power-off.
 func Shutdown() error {
-	out, err := exec.Command("sudo", "shutdown", "-h", "now").CombinedOutput()
+	out, err := exec.Command("sudo", "-n", "shutdown", "-h", "now").CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("%s", strings.TrimSpace(string(out)))
+		if msg := strings.TrimSpace(string(out)); msg != "" {
+			return fmt.Errorf("%s", msg)
+		}
+		return err
 	}
 	return nil
 }

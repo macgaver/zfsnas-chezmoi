@@ -761,41 +761,15 @@ func StartUPSShutdownWatcher(appCfg *config.AppConfig) {
 			continue
 		}
 
-		mode := ups.Mode
-		if mode == "" {
-			mode = "standalone"
+		status, ok := queryUPSForShutdown(ups)
+		if !ok {
+			// Transient query failure or incomplete setup — keep the battery timer.
+			continue
 		}
 
-		var status *UPSStatus
-		var err error
-		if !UPSPrereqsInstalled() {
-			// NUT not installed — use sysfs battery directly.
-			status = QuerySysBattery()
-			if status == nil {
-				continue
-			}
-		} else {
-			switch mode {
-			case "network_client":
-				if ups.NUTClient != nil && ups.NUTClient.Host != "" {
-					status, err = QueryUPSClient(ups.NUTClient)
-				} else {
-					continue
-				}
-			default: // standalone or network_server both query localhost
-				if ups.UPSName == "" {
-					continue
-				}
-				status, err = QueryUPS(ups.UPSName)
-			}
-			if err != nil {
-				// Transient query failure — keep existing battery timer.
-				continue
-			}
-		}
-
-		// Reset when AC power is restored.
-		if !status.OnBattery || status.OnLine {
+		// Reset when AC power is restored. Power back means no shutdown, even
+		// when the charge is still below the threshold.
+		if !upsOnBattery(status) {
 			onBatterySince = time.Time{}
 			shutdownFired = false
 			continue
@@ -894,13 +868,114 @@ func StartUPSShutdownWatcher(appCfg *config.AppConfig) {
 			notifyUPSShutdown(name, reason, details)
 		}
 
-		if policy.PreShutdownCmd != "" {
-			exec.Command("sh", "-c", policy.PreShutdownCmd).Run()
+		if policy.PreShutdownCmd != "" && !upsPowerBackNow(appCfg) {
+			if out, err := exec.Command("sh", "-c", policy.PreShutdownCmd).CombinedOutput(); err != nil {
+				log.Printf("UPS: pre-shutdown command failed: %v: %s", err, strings.TrimSpace(string(out)))
+			}
 		}
-		exec.Command("/sbin/shutdown", "-h", "+0").Run()
+		if !upsPowerOffHost(ups.UPSName, func() bool { return upsPowerBackNow(appCfg) }) {
+			// AC came back before the power-off started: stand down. The next
+			// tick sees AC power and resets the battery timer.
+			onBatterySince = time.Time{}
+			shutdownFired = false
+		}
+	}
+}
 
-		// Stop zfsnas gracefully so connections close cleanly before the OS halts.
-		syscall.Kill(os.Getpid(), syscall.SIGTERM)
+// upsOnBattery reports whether the host is running on battery: discharging and
+// not on AC power. A UPS back on AC power is not on battery even while its
+// charge is still low.
+func upsOnBattery(s *UPSStatus) bool {
+	return s != nil && s.OnBattery && !s.OnLine
+}
+
+// queryUPSForShutdown reads the UPS the shutdown policy watches. ok is false
+// when it cannot be read; that is never taken as "power is back".
+func queryUPSForShutdown(ups config.UPSConfig) (*UPSStatus, bool) {
+	if !UPSPrereqsInstalled() {
+		// NUT not installed — use sysfs battery directly.
+		st := QuerySysBattery()
+		return st, st != nil
+	}
+	var st *UPSStatus
+	var err error
+	switch ups.Mode {
+	case "network_client":
+		if ups.NUTClient == nil || ups.NUTClient.Host == "" {
+			return nil, false
+		}
+		st, err = QueryUPSClient(ups.NUTClient)
+	default: // "", standalone or network_server all query localhost
+		if ups.UPSName == "" {
+			return nil, false
+		}
+		st, err = QueryUPS(ups.UPSName)
+	}
+	if err != nil || st == nil {
+		return nil, false
+	}
+	return st, true
+}
+
+// upsHostShutdown powers the host off. It is a variable so tests can stand in
+// for the real command.
+var upsHostShutdown = Shutdown
+
+// upsShutdownRetry is the pause between power-off attempts that fail.
+var upsShutdownRetry = 5 * time.Second
+
+// upsStopPortal stops this process once the host power-off has started.
+var upsStopPortal = func() { syscall.Kill(os.Getpid(), syscall.SIGTERM) }
+
+// upsPowerBackNow re-reads the UPS and reports whether AC power is back.
+func upsPowerBackNow(appCfg *config.AppConfig) bool {
+	st, ok := queryUPSForShutdown(appCfg.UPS)
+	return ok && !upsOnBattery(st)
+}
+
+// upsPowerOffHost powers the host off. It returns true once the power-off has
+// started, or false when powerBack reports AC power before it did: power back
+// means no shutdown, even with a low charge.
+//
+// The portal runs as an unprivileged service user, so the power-off must go
+// through sudo, like the power menu. A power-off that fails must never stop the
+// portal: the portal would be down while the host and every VM keep running on
+// a dying battery. A failure is logged once and retried until it works or the
+// battery runs out.
+func upsPowerOffHost(target string, powerBack func() bool) bool {
+	for attempt := 1; ; attempt++ {
+		if powerBack() {
+			log.Printf("UPS: AC power is back — shutdown cancelled")
+			audit.Log(audit.Entry{
+				User:    "system",
+				Role:    "system",
+				Action:  audit.ActionUPSShutdown,
+				Result:  audit.ResultOK,
+				Target:  target,
+				Details: "shutdown cancelled: AC power is back",
+			})
+			return false
+		}
+		err := upsHostShutdown()
+		if err == nil {
+			log.Printf("UPS: host power-off started (attempt %d)", attempt)
+			// systemd stops the portal on its way down; stopping it now closes
+			// connections cleanly before the OS halts.
+			upsStopPortal()
+			return true
+		}
+		if attempt == 1 {
+			log.Printf("UPS: host power-off failed, retrying every %s: %v", upsShutdownRetry, err)
+			audit.Log(audit.Entry{
+				User:    "system",
+				Role:    "system",
+				Action:  audit.ActionUPSShutdown,
+				Result:  audit.ResultError,
+				Target:  target,
+				Details: "host power-off failed: " + err.Error(),
+			})
+		}
+		time.Sleep(upsShutdownRetry)
 	}
 }
 
