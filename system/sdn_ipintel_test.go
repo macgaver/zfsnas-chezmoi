@@ -38,7 +38,7 @@ func TestSDNRepCheck(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "firehol-level1.txt"), []byte("45.138.0.0/16\n"), 0644)
 	os.WriteFile(filepath.Join(dir, "tor-exit.txt"), []byte("45.138.12.51\n"), 0644)
 	hits, lists := sdnRepCheck(dir, netip.MustParseAddr("45.138.12.51"))
-	if len(lists) != 3 || lists[0].Entries != 0 || lists[1].Entries != 1 {
+	if len(lists) != 4 || lists[0].Entries != 0 || lists[1].Entries != 1 {
 		t.Fatalf("lists %+v", lists)
 	}
 	if len(hits) != 2 || hits[0].Entry != "45.138.0.0/16" || hits[1].Entry != "45.138.12.51" {
