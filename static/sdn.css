@@ -698,7 +698,7 @@ body.light .tp-root, body.dawn .tp-root { --tp-on: #1a9e3f; --tp-idle: #b58900; 
 .tp-panel-h { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--text-3); margin-bottom: 4px; white-space: nowrap; }
 .tp-panel-h b { color: var(--text); font-size: 11.5px; letter-spacing: .03em; }
 .tp-panel-h .tp-sw { margin-right: 0; }
-.tp-hosts { columns: 2 340px; column-gap: 20px; }
+.tp-hosts { columns: 1; }
 .tp-group { break-inside: auto; margin-bottom: 3px; }
 .tp-gh { display: flex; justify-content: space-between; padding: 4px 0 2px; break-after: avoid; }
 .tp-gh span { color: var(--text-3); font-weight: 400; }
@@ -718,7 +718,8 @@ body.light .tp-root, body.dawn .tp-root { --tp-on: #1a9e3f; --tp-idle: #b58900; 
 .tp-c.ids { color: var(--tp-off); border-color: var(--tp-off); }
 .tp-rate { flex: none; font: 10px "SF Mono", ui-monospace, Menlo, monospace; color: var(--text-3); white-space: nowrap; }
 .tp-rate.live { color: var(--text); }
-.tp-rate b { font-weight: 400; color: var(--text-3); }
+.tp-rate b { font-weight: 400; color: var(--text-3); margin-right: 2px; }
+.tp-rate i { display: inline-block; min-width: 9ch; font-style: normal; font-variant-numeric: tabular-nums; }
 .tp-ip { flex: 0 0 96px; text-align: right; font-size: 11.5px; color: var(--text-2); }
 .tp-ip .fw-mono { font-size: 11.5px; }
 .tp-fwds { border-top: 1px solid var(--border); margin-top: 5px; padding-top: 2px; columns: 2 340px; column-gap: 20px; }
@@ -729,6 +730,14 @@ body.light .tp-root, body.dawn .tp-root { --tp-on: #1a9e3f; --tp-idle: #b58900; 
 .tp-none { color: var(--text-3); font-size: 11.5px; padding: 3px 0; }
 
 @media (max-width: 1500px) { .tp-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+/* A map area too narrow for the full layout (a sideways tablet: the sidebar leaves ~930px)
+   keeps both columns and the wires, but slims the left column and puts each network's
+   host list under its box instead of beside it, so nothing runs off the right edge. */
+.tp-root { container-type: inline-size; }
+@container (max-width: 1100px) {
+  .tp-canvas { grid-template-columns: minmax(320px, 360px) minmax(0, 1fr); }
+  .tp-row { grid-template-columns: minmax(0, 1fr); row-gap: 18px; }
+}
 @media (max-width: 1150px) {
   .tp-canvas { grid-template-columns: minmax(0, 1fr); row-gap: 10px; }
   .tp-wires { display: none; }
@@ -736,7 +745,7 @@ body.light .tp-root, body.dawn .tp-root { --tp-on: #1a9e3f; --tp-idle: #b58900; 
 }
 @media (max-width: 720px) {
   .tp-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .tp-row { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
+  .tp-row { grid-template-columns: minmax(0, 1fr); row-gap: 18px; }
   .tp-hosts, .tp-fwds { columns: 1; }
   .tp-edge { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
   .tp-rate { display: none; }

@@ -78,9 +78,10 @@
     const chips = (h.addressing === 'reserved' ? `<em class="tp-c tp-go" data-go-res="${E(h.ip || '')}" data-mac="${E(h.mac || '')}" title="Reserved DHCP address — open it in DHCP &amp; DNS">R</em>` : '')
       + (h.forwards ? `<em class="tp-c fwd" title="Port forwards reach it">${h.forwards} FWD</em>` : '')
       + (h.ids_alerts ? `<em class="tp-c ids tp-go" data-go-ids="${E(h.ip || '')}" title="IDS alerts in 7 days — show them">${F.fmtCount(h.ids_alerts)} IDS</em>` : '');
-    const activity = T.ready && (h.down_bps > 999 || h.up_bps > 999)
-      ? `<span class="tp-rate live" title="Download, upload right now"><b>↓</b>${fmtRate(h.down_bps)} <b>↑</b>${fmtRate(h.up_bps)}</span>`
-      : h.bytes_24h ? `<span class="tp-rate" title="Traffic in the last 24 hours">${fmtBytes(h.bytes_24h)}</span>` : '<span class="tp-rate"></span>';
+    // Always show both rates (0 when idle) in fixed-width slots, so the row never shifts
+    // as a device goes quiet; the 24-hour total stays in the tooltip.
+    const live = T.ready && (h.down_bps > 999 || h.up_bps > 999), rv = n => T.ready ? fmtRate(n) : '—';
+    const activity = `<span class="tp-rate${live ? ' live' : ''}" title="Download, upload right now"><b>↓</b><i>${rv(h.down_bps)}</i><b>↑</b><i>${rv(h.up_bps)}</i></span>`;
     const addr = h.ip ? `<span class="tp-ip"><span class="fw-ipi fw-mono" data-ip="${E(h.ip)}">${E(h.ip)}</span></span>` : `<span class="fw-mono tp-ip tp-dim">${h.inst_status === 'Running' ? 'no address' : 'stopped'}</span>`;
     return `<div class="tp-h s-${E(h.status)}" data-s="${E(searchText(h))}" data-v="${viewMatch(h) ? 1 : 0}" title="${E(hostTitle(h))}">
       <i class="tp-dot" aria-label="${E(STATUS[h.status])}"></i><span class="tp-k">${icon(k[0], 12)}</span>
@@ -299,6 +300,7 @@
         label(a.l - 4, y - 5, r.dataset.dev.length > 15 ? r.dataset.dev.slice(0, 14) + '…' : r.dataset.dev, 'end');
         const p = rel(r.querySelector('.tp-panel'));
         if (p.l > a.r) seg(`M${a.r} ${y}H${p.l}`, c, w, dash2);
+        else if (p.t > a.b) seg(`M${a.l + 24} ${a.b}V${p.t}`, c, w, dash2); // host list stacked under the bridge
       });
     }
     svg.innerHTML = out.join('');
