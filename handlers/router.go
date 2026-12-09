@@ -122,6 +122,9 @@ func NewRouter(staticFS fs.FS, readFile func(string) ([]byte, error), appCfg *co
 	// --- iOS / PWA home-screen icon (no auth needed — iOS fetches before login) ---
 	r.HandleFunc("/apple-touch-icon.png", HandleAppleTouchIcon(readFile)).Methods("GET")
 	r.HandleFunc("/apple-touch-icon-precomposed.png", HandleAppleTouchIcon(readFile)).Methods("GET")
+	// Browsers fetch /favicon.ico on their own (bookmarks, history); without it
+	// they got the login redirect and showed no icon.
+	r.HandleFunc("/favicon.ico", HandleFavicon(readFile)).Methods("GET")
 
 	// --- Pre-auth pages ---
 	r.HandleFunc("/setup", HandleSetupPage(readFile)).Methods("GET")
