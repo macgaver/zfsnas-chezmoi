@@ -1399,8 +1399,8 @@ func LXDAvailable() bool {
 // LXDAvailableTimeout is the same probe but with a hard deadline. Used at
 // startup so a wedged incus daemon (e.g. cluster recovery, broken socket)
 // can't block the main goroutine before the HTTPS listener starts.
-// Returns false on timeout or any other failure — caller treats the
-// VMs & Containers feature as disabled, which is the safe degradation.
+// Returns false on timeout or any other failure; the startup caller
+// (WaitIncusAccessible) retries until the daemon answers.
 func LXDAvailableTimeout(d time.Duration) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
@@ -9056,4 +9056,33 @@ func lxdHumanBytes(n int64) string {
 	}
 	gib := strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/(1<<30)), ".0")
 	return fmt.Sprintf("%s GiB (%.1f GB)", gib, float64(n)/1e9)
+}
+
+// incusReadyProbe and incusRetrySleep are variables so tests can stand in for the
+// daemon and the clock.
+var (
+	incusReadyProbe = func() bool { return LXDAvailableTimeout(8 * time.Second) }
+	incusRetrySleep = time.Sleep
+)
+
+// WaitIncusAccessible blocks until Incus answers and returns the number of
+// attempts it took. Incus can take well over the probe timeout to start at
+// boot (first start after a package upgrade, after a power cut, a busy pool),
+// and the portal often starts first. A single probe then left VMs & Containers
+// switched off until the portal was restarted. It keeps trying, backing off
+// from 5 s to one minute; onFirstFail runs once, after the first failure.
+func WaitIncusAccessible(onFirstFail func()) int {
+	delay := 5 * time.Second
+	for attempt := 1; ; attempt++ {
+		if incusReadyProbe() {
+			return attempt
+		}
+		if attempt == 1 && onFirstFail != nil {
+			onFirstFail()
+		}
+		incusRetrySleep(delay)
+		if delay *= 2; delay > time.Minute {
+			delay = time.Minute
+		}
+	}
 }

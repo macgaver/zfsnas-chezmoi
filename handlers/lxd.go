@@ -24,7 +24,8 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// lxdAvailable is set once at startup by main and read-only afterwards.
+// lxdAvailable is set by main once Incus answers at startup (it keeps retrying
+// while the daemon is still starting), and by the enable/uninstall flows.
 var lxdAvailable bool
 var lxdAvailableMu sync.RWMutex
 

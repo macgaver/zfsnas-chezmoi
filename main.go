@@ -578,11 +578,16 @@ func main() {
 			handlers.BroadcastAlertJSON(payload)
 		})
 		go func() {
-			if !system.LXDAvailableTimeout(8 * time.Second) {
-				log.Println("WARNING: Incus not accessible. Ensure the ZNAS user is in the '" + system.HVUserGroup + "' group. VMs & Containers feature disabled.")
-				return
+			// Incus may still be starting (it can take longer than the probe
+			// at boot): keep trying instead of switching the feature off.
+			attempts := system.WaitIncusAccessible(func() {
+				log.Println("WARNING: Incus not accessible yet — retrying until it answers. If this lasts, ensure the ZNAS user is in the '" + system.HVUserGroup + "' group.")
+			})
+			if attempts > 1 {
+				log.Printf("Incus detected and accessible after %d attempts — VMs & Containers feature enabled.", attempts)
+			} else {
+				log.Println("Incus detected and accessible — VMs & Containers feature enabled.")
 			}
-			log.Println("Incus detected and accessible — VMs & Containers feature enabled.")
 			handlers.SetLXDAvailable(true)
 			// Ensure cross-distro OVMF firmware symlinks exist (Ubuntu ↔ Debian naming).
 			system.EnsureOVMFCompat()
