@@ -164,6 +164,16 @@ func replHumanBytes(n int64) string {
 	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
+// remoteZFSCmd is how zfs is called on a replication target: directly when
+// the remote user is root (a target without sudo, such as a stock Proxmox VE
+// host, would otherwise fail), through passwordless sudo for anyone else.
+func remoteZFSCmd(target string) string {
+	if strings.HasPrefix(target, "root@") {
+		return "zfs"
+	}
+	return "sudo zfs"
+}
+
 // replRunner runs a zfs command locally (target == "") or over ssh.
 var replRunner = func(target string, args ...string) (string, error) {
 	var cmd *exec.Cmd
@@ -174,7 +184,7 @@ var replRunner = func(target string, args ...string) (string, error) {
 		for i, a := range args {
 			q[i] = shellQuote(a)
 		}
-		cmd = exec.Command("ssh", append(replicationSSHOpts(), target, "sudo zfs "+strings.Join(q, " "))...)
+		cmd = exec.Command("ssh", append(replicationSSHOpts(), target, remoteZFSCmd(target)+" "+strings.Join(q, " "))...)
 	}
 	out, err := cmd.CombinedOutput()
 	return string(out), err

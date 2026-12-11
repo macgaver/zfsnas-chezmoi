@@ -7087,6 +7087,23 @@ Select the Console tab to load.</pre>
           <div id="cert-acme"></div>
         </div>
 
+        <!-- SSH key of this server (admin only) -->
+        <div class="card" id="ssh-identity-card" style="display:none;">
+          <div style="min-width:0;margin-bottom:14px;">
+            <h3 style="margin-bottom:2px;">SSH Key of this Server</h3>
+            <div style="font-size:13px;color:var(--text-3);">What this server logs in with for ZFS replication to other servers, InterLink transfers and SSH storage mounts. Authorize it once on a server; no password is kept.</div>
+          </div>
+          <div id="ssh-id-body"><div style="color:var(--text-3);font-size:13px;">Loading…</div></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center;">
+            <button class="btn btn-primary btn-sm" onclick="openSSHWizard('authorize')">Authorize on a Server…</button>
+            <button class="btn btn-ghost btn-sm" onclick="openSSHWizard('test')">Test a Server…</button>
+            <span style="flex:1;"></span>
+            <button class="btn btn-ghost btn-sm" onclick="copySSHPublicKey()">Copy</button>
+            <button class="btn btn-ghost btn-sm" onclick="downloadSSHPublicKey()">Download .pub</button>
+            <button class="btn btn-ghost btn-sm" style="color:var(--accent-danger);" onclick="confirmRegenerateSSHKey()">Regenerate…</button>
+          </div>
+        </div>
+
         <!-- ── Web Login Timeout (admin-only via permission) ── -->
         <div class="card" id="card-web-session">
           <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:16px;gap:10px;">
@@ -10750,7 +10767,7 @@ Select the Console tab to load.</pre>
             </label>
             <div id="sched-repl-fields" style="display:none;">
               <div class="form-group">
-                <label>Replication Target <i class="info-tip tip-down" data-tip="Choose a linked InterLink server for automatic SSH-key-based push, or 'Custom SSH Target' to manually specify a remote host (requires SSH key auth already configured)."></i></label>
+                <label>Replication Target <i class="info-tip tip-down" data-tip="Choose a linked InterLink server for automatic SSH-key-based push, or 'Custom SSH Target' for any other server (Authorize &amp; Test sets up the SSH key)."></i></label>
                 <select id="sched-repl-target" onchange="_replTargetChange('sched-repl')">
                   <option value="">— Select target —</option>
                   <option value="__custom__">Custom SSH Target</option>
@@ -10774,17 +10791,21 @@ Select the Console tab to load.</pre>
               <!-- Custom SSH group -->
               <div id="sched-repl-custom-grp" style="display:none;">
                 <div class="form-group">
-                  <label>Remote Host <i class="info-tip tip-down" data-tip="Hostname or IP address of the remote server. SSH key-based auth must be set up in advance for the service account."></i></label>
+                  <label>Remote Host <i class="info-tip tip-down" data-tip="Hostname or IP address of the remote server. Use Authorize &amp; Test below to copy this server&#39;s SSH key to it."></i></label>
                   <input type="text" id="sched-repl-host" placeholder="192.168.1.100">
                 </div>
                 <div class="form-group">
-                  <label>Remote User <i class="info-tip tip-down" data-tip="SSH user on the remote host. Defaults to root if left blank. This user must have ZFS receive permission on the destination pool."></i></label>
+                  <label>Remote User <i class="info-tip tip-down" data-tip="SSH user on the remote host. Defaults to root if left blank. Any other user must be allowed to run zfs through sudo without a password on the remote."></i></label>
                   <input type="text" id="sched-repl-user" placeholder="root">
                 </div>
                 <div class="form-group">
                   <label>Path / Name <i class="info-tip tip-down" data-tip="Full destination dataset or zvol path on the remote host, e.g. backup/tank/mydata. The dataset will be created if it does not exist."></i></label>
                   <input type="text" id="sched-repl-dataset" placeholder="backup/pool/dataset">
                 </div>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openSSHWizardFrom('sched-repl-host','sched-repl-user','sched-repl-dataset')">Authorize &amp; Test…</button>
+          <span style="font-size:12px;color:var(--text-3);">Copies this server's SSH key to the remote and checks it can receive.</span>
+        </div>
               </div>
               <div style="display:flex;gap:20px;margin-bottom:12px;">
                 <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">
@@ -10852,29 +10873,27 @@ Select the Console tab to load.</pre>
       <p style="margin:0;color:var(--text-2);line-height:1.6;">ZFS replication sends your snapshots to a remote server using <code>zfs send | ssh zfs receive</code>. The first run does a full transfer; subsequent runs send only the delta (incremental), keeping bandwidth low.</p>
 
       <div style="background:var(--surface-2);border-radius:8px;padding:16px;border-left:3px solid rgba(48,209,88,0.5);">
-        <div style="font-weight:600;color:var(--accent-3);margin-bottom:10px;">Step 1 — Generate an SSH key on this server</div>
-        <p style="margin:0 0 8px;color:var(--text-2);font-size:13px;">Run this on the ZNAS server (as the user shown in Remote User):</p>
-        <pre style="margin:0;background:#1e2632;border-radius:6px;padding:10px;font-size:12px;color:#c9d1d9;overflow-x:auto;white-space:pre;">ssh-keygen -t ed25519 -C "zfsnas-replication" -f ~/.ssh/id_ed25519_zfsnas</pre>
+        <div style="font-weight:600;color:var(--accent-3);margin-bottom:10px;">Step 1 — Authorize this server's SSH key on the remote</div>
+        <p style="margin:0 0 8px;color:var(--text-2);font-size:13px;">Click <strong>Authorize &amp; Test…</strong> under the remote host fields (or Settings → Security → SSH Key of this Server). It shows the remote host key for you to confirm, asks once for the remote user's password, copies the key and remembers the host key. The password is not kept.</p>
+        <p style="margin:0 0 8px;color:var(--text-3);font-size:12px;">If the remote refuses password logins, add this line to <code>~/.ssh/authorized_keys</code> of the remote user instead:</p>
+        <pre style="margin:0;background:#1e2632;border-radius:6px;padding:10px;font-size:12px;color:#c9d1d9;overflow-x:auto;white-space:pre-wrap;word-break:break-all;" id="sched-info-pubkey">Loading…</pre>
       </div>
 
       <div style="background:var(--surface-2);border-radius:8px;padding:16px;border-left:3px solid rgba(48,209,88,0.5);">
-        <div style="font-weight:600;color:var(--accent-3);margin-bottom:10px;">Step 2 — Authorize the key on the remote server</div>
-        <p style="margin:0 0 8px;color:var(--text-2);font-size:13px;">Copy the public key to the remote server (as the Remote User):</p>
-        <pre style="margin:0;background:#1e2632;border-radius:6px;padding:10px;font-size:12px;color:#c9d1d9;overflow-x:auto;white-space:pre;">ssh-copy-id -i ~/.ssh/id_ed25519_zfsnas.pub REMOTE_USER@REMOTE_HOST</pre>
-        <p style="margin:8px 0 0;color:var(--text-3);font-size:12px;">Or manually append the public key to <code>~/.ssh/authorized_keys</code> on the remote host.</p>
+        <div style="font-weight:600;color:var(--accent-3);margin-bottom:10px;">Step 2 — Let the remote user run zfs</div>
+        <p style="margin:0 0 8px;color:var(--text-2);font-size:13px;"><code>root</code> needs nothing more. Any other remote user must be allowed to run <code>zfs</code> through sudo without a password. On the remote, run:</p>
+        <pre style="margin:0;background:#1e2632;border-radius:6px;padding:10px;font-size:12px;color:#c9d1d9;overflow-x:auto;white-space:pre-wrap;word-break:break-all;">echo "REMOTE_USER ALL=(root) NOPASSWD: $(command -v zfs)" | sudo tee /etc/sudoers.d/znas-zfs</pre>
       </div>
 
       <div style="background:var(--surface-2);border-radius:8px;padding:16px;border-left:3px solid rgba(48,209,88,0.5);">
-        <div style="font-weight:600;color:var(--accent-3);margin-bottom:10px;">Step 3 — Grant ZFS permissions on the remote</div>
-        <p style="margin:0 0 8px;color:var(--text-2);font-size:13px;">The remote user needs permission to receive ZFS streams:</p>
-        <pre style="margin:0;background:#1e2632;border-radius:6px;padding:10px;font-size:12px;color:#c9d1d9;overflow-x:auto;white-space:pre;">sudo zfs allow REMOTE_USER receive,create,mount,compression REMOTE_DATASET</pre>
-        <p style="margin:8px 0 0;color:var(--text-3);font-size:12px;">Or use <code>root</code> as Remote User to avoid permission setup (less secure).</p>
+        <div style="font-weight:600;color:var(--accent-3);margin-bottom:10px;">Step 3 — Test</div>
+        <p style="margin:0;color:var(--text-2);font-size:13px;">The test checks, in order: the SSH port, the remote host key, the key login, <code>zfs</code> for the remote user, and the destination dataset. Each failed line says how to fix it.</p>
       </div>
 
       <div style="background:var(--surface-2);border-radius:8px;padding:16px;border-left:3px solid rgba(255,159,10,0.5);">
         <div style="font-weight:600;color:#ff9f0a;margin-bottom:8px;">Important notes</div>
         <ul style="margin:0;padding-left:18px;color:var(--text-2);font-size:13px;line-height:1.7;">
-          <li>The remote dataset must already exist before the first replication run.</li>
+          <li>The parent of the destination must exist on the remote; the destination itself is created by the first run.</li>
           <li>Incremental sends require the previous snapshot to exist on the remote — do not delete it manually.</li>
           <li>The <strong>Compressed</strong> option passes <code>-c</code> to <code>zfs send</code> — only works if source uses compressed blocks.</li>
           <li>The <strong>Recursive</strong> option replicates all child datasets and their snapshots.</li>
@@ -10883,6 +10902,57 @@ Select the Console tab to load.</pre>
     </div>
     <div style="padding:14px 24px;border-top:1px solid var(--border);flex-shrink:0;display:flex;justify-content:flex-end;">
       <button class="btn btn-primary" onclick="closeSchedInfoModal()">Got it</button>
+    </div>
+  </div>
+</div>
+
+<!-- SSH key wizard: authorize this server's key on a remote, test a target -->
+<div class="modal-backdrop hidden" id="modal-ssh-wizard">
+  <div class="modal" style="max-width:660px;max-height:90vh;display:flex;flex-direction:column;">
+    <div class="modal-header"><h3 id="sshw-title">Authorize on a Server</h3><button class="modal-close" onclick="closeSSHWizard()"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+    <div class="modal-body">
+      <div id="sshw-alert" class="alert alert-error hidden" style="white-space:pre-wrap;"></div>
+      <div id="sshw-step-target">
+        <p id="sshw-intro" style="margin:0 0 14px;font-size:13px;color:var(--text-2);"></p>
+        <div style="display:grid;grid-template-columns:1fr 110px;gap:8px 12px;">
+          <div class="form-group" style="margin:0;"><label>Remote Host</label><input type="text" id="sshw-host" placeholder="hostname or IP" autocomplete="off"></div>
+          <div class="form-group" style="margin:0;"><label>Port</label><input type="number" id="sshw-port" min="1" max="65535" value="22"></div>
+          <div class="form-group" style="margin:0;"><label>Remote User</label><input type="text" id="sshw-user" placeholder="root" autocomplete="off"></div>
+          <div class="form-group" style="margin:0;"><label>Destination <span style="color:var(--text-3);font-weight:400;">(optional)</span> <i class="info-tip tip-down" data-tip="Dataset that will receive the replication, e.g. backup/tank-data. Only used by the test."></i></label><input type="text" id="sshw-dataset" placeholder="pool/dataset" autocomplete="off"></div>
+        </div>
+      </div>
+      <div id="sshw-step-hostkey" class="hidden">
+        <div id="sshw-hostkey-status" style="font-size:13px;margin-bottom:10px;"></div>
+        <div id="sshw-hostkey-list" style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px;"></div>
+        <label id="sshw-replace-wrap" class="hidden" style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:12px;cursor:pointer;">
+          <input type="checkbox" id="sshw-replace" style="width:14px;height:14px;"> The server was reinstalled: accept its new host key
+        </label>
+        <div id="sshw-sshpass" class="hidden" style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;font-size:13px;margin-bottom:12px;">
+          The <code>sshpass</code> package is needed to log in once with a password.
+          <button type="button" class="btn btn-primary btn-sm" id="sshw-sshpass-btn" style="margin-left:8px;" onclick="installSshpassForWizard()">Install sshpass</button>
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label>Password of <span id="sshw-dest"></span></label>
+          <input type="password" id="sshw-password" autocomplete="new-password" onkeydown="if(event.key==='Enter'){event.preventDefault();_sshwNext();}">
+          <div style="font-size:12px;color:var(--text-3);margin-top:4px;">Used once to copy the key. It is not kept or logged.</div>
+        </div>
+      </div>
+      <div id="sshw-step-manual" class="hidden">
+        <p style="margin:0 0 8px;font-size:13px;color:var(--text-2);"><span id="sshw-manual-dest"></span> does not accept password logins. Log in to it the way you usually do and run:</p>
+        <pre id="sshw-oneliner" style="margin:0 0 8px;background:#1e2632;border-radius:6px;padding:10px;font-size:12px;color:#c9d1d9;white-space:pre-wrap;word-break:break-all;user-select:all;"></pre>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_sshwCopy(document.getElementById('sshw-oneliner').textContent)">Copy</button>
+        <p style="margin:12px 0 0;font-size:13px;color:var(--text-2);">Then click <strong>Test</strong>.</p>
+      </div>
+      <div id="sshw-step-result" class="hidden">
+        <div id="sshw-result-msg" style="font-size:13px;margin-bottom:12px;"></div>
+        <div id="sshw-checks" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn hidden" id="sshw-back" onclick="_sshwBack()">Back</button>
+      <span style="flex:1;"></span>
+      <button type="button" class="btn" id="sshw-cancel" onclick="closeSSHWizard()">Cancel</button>
+      <button type="button" class="btn btn-primary" id="sshw-next" onclick="_sshwNext()">Next</button>
     </div>
   </div>
 </div>
@@ -12056,17 +12126,21 @@ Select the Console tab to load.</pre>
       <div id="rep-custom-grp" style="display:none;">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;">
           <div class="form-group" style="margin:0;">
-            <label>Remote Host <i class="info-tip tip-down" data-tip="Hostname or IP address of the remote server. SSH key-based auth must be set up in advance for the service account."></i></label>
+            <label>Remote Host <i class="info-tip tip-down" data-tip="Hostname or IP address of the remote server. Use Authorize &amp; Test below to copy this server&#39;s SSH key to it."></i></label>
             <input id="rep-host" type="text" placeholder="hostname or IP" />
           </div>
           <div class="form-group" style="margin:0;">
-            <label>Remote User <i class="info-tip tip-down" data-tip="SSH user on the remote host. Defaults to root if left blank. This user must have ZFS receive permission on the destination pool."></i></label>
+            <label>Remote User <i class="info-tip tip-down" data-tip="SSH user on the remote host. Defaults to root if left blank. Any other user must be allowed to run zfs through sudo without a password on the remote."></i></label>
             <input id="rep-user" type="text" placeholder="root" />
           </div>
         </div>
         <div class="form-group">
           <label>Path / Name <i class="info-tip tip-down" data-tip="Full destination dataset or zvol path on the remote host, e.g. backup/tank/mydata. The dataset will be created if it does not exist."></i></label>
           <input id="rep-dest" type="text" placeholder="e.g. backup/tank-data" />
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openSSHWizardFrom('rep-host','rep-user','rep-dest')">Authorize &amp; Test…</button>
+          <span style="font-size:12px;color:var(--text-3);">Copies this server's SSH key to the remote and checks it can receive.</span>
         </div>
       </div>
       <div style="display:flex;gap:24px;margin-top:4px;">
@@ -12080,7 +12154,7 @@ Select the Console tab to load.</pre>
         </label>
       </div>
       <p style="font-size:12px;color:var(--text-3);margin-top:12px;margin-bottom:0;">
-        SSH key-based authentication must be configured for Custom SSH Target.<br>
+        For a Custom SSH Target, use Authorize &amp; Test once to set up the SSH key.<br>
         Incremental sends are used automatically after the first run.
       </p>
     </div>
@@ -12135,17 +12209,21 @@ Select the Console tab to load.</pre>
       <div id="edit-rep-custom-grp" style="display:none;">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;">
           <div class="form-group" style="margin:0;">
-            <label>Remote Host <i class="info-tip tip-down" data-tip="Hostname or IP address of the remote server. SSH key-based auth must be set up in advance for the service account."></i></label>
+            <label>Remote Host <i class="info-tip tip-down" data-tip="Hostname or IP address of the remote server. Use Authorize &amp; Test below to copy this server&#39;s SSH key to it."></i></label>
             <input id="edit-rep-host" type="text" placeholder="hostname or IP" />
           </div>
           <div class="form-group" style="margin:0;">
-            <label>Remote User <i class="info-tip tip-down" data-tip="SSH user on the remote host. Defaults to root if left blank. This user must have ZFS receive permission on the destination pool."></i></label>
+            <label>Remote User <i class="info-tip tip-down" data-tip="SSH user on the remote host. Defaults to root if left blank. Any other user must be allowed to run zfs through sudo without a password on the remote."></i></label>
             <input id="edit-rep-user" type="text" placeholder="root" />
           </div>
         </div>
         <div class="form-group">
           <label>Path / Name <i class="info-tip tip-down" data-tip="Full destination dataset or zvol path on the remote host, e.g. backup/tank/mydata. The dataset will be created if it does not exist."></i></label>
           <input id="edit-rep-dest" type="text" placeholder="e.g. backup/tank-data" />
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openSSHWizardFrom('edit-rep-host','edit-rep-user','edit-rep-dest')">Authorize &amp; Test…</button>
+          <span style="font-size:12px;color:var(--text-3);">Copies this server's SSH key to the remote and checks it can receive.</span>
         </div>
       </div>
       <div style="display:flex;gap:24px;margin-top:4px;">
@@ -15077,7 +15155,7 @@ function showPage(name) {
   if (name === 'nfs')       loadNFSShares();
   if (name === 'iscsi')     loadISCSIPage();
   if (name === 's3')        loadS3Page();
-  if (name === 'settings')  { switchSettingsTab('general'); loadSettings(); loadAlerts(); loadKeyMgmtSettings(); if (currentUser.role === 'admin') { document.getElementById('cert-mgmt-card').style.display = ''; loadCertList(); } }
+  if (name === 'settings')  { switchSettingsTab('general'); loadSettings(); loadAlerts(); loadKeyMgmtSettings(); if (currentUser.role === 'admin') { document.getElementById('cert-mgmt-card').style.display = ''; loadCertList(); document.getElementById('ssh-identity-card').style.display = ''; loadSSHIdentity(); } }
   if (name === 'updates')   initUpdatesPage();
   if (name !== 'dashboard') { clearInterval(_dashRefreshTimer); _dashRefreshTimer = null; }
   if (name === 'dashboard') loadDashboard();
@@ -28408,6 +28486,12 @@ function openSchedInfoModal() {
   if (keygen) keygen.textContent = `# Run as ${u} on ${h}\nssh-keygen -t ed25519 -C "zfsnas-replication" -f ~/.ssh/id_ed25519 -N ""`;
   const sshcopy = document.getElementById('sched-info-sshcopy');
   if (sshcopy) sshcopy.textContent = `ssh-copy-id <remote-user>@<remote-host>`;
+  const pk = document.getElementById('sched-info-pubkey');
+  if (pk) {
+    if (currentUser.role !== 'admin') pk.textContent = 'An administrator can see it in Settings → Security → SSH Key of this Server.';
+    else fetch('/api/ssh/identity').then(r => r.json()).then(d => { pk.textContent = d.identity ? d.identity.public_key : (d.error || ''); })
+      .catch(e => { pk.textContent = e.message; });
+  }
   const sshtest = document.getElementById('sched-info-sshtest');
   if (sshtest) sshtest.textContent = `ssh <remote-user>@<remote-host> "sudo zfs list"`;
   document.getElementById('modal-sched-info').classList.remove('hidden');
@@ -40136,6 +40220,7 @@ document.addEventListener('click', function(e) {
     'modal-edit-zvol':        closeEditZVol,
     'modal-delete-zvol':      closeDeleteZVolModal,
     'modal-sched-info':       closeSchedInfoModal,
+    'modal-ssh-wizard':       closeSSHWizard,
     'modal-schedule':         closeScheduleModal,
     'modal-extstorage':       closeExtStorageModal,
     'modal-extsync':          closeExtSyncModal,
@@ -62334,6 +62419,326 @@ async function exitRelayMode() {
   _softRelayRefresh();
 }
 
+
+// ===== SSH key of this server (Settings → Security) + wizard ================
+// Shows the portal's own SSH key, copies it to a remote server with a one-time
+// password (after the admin confirms the remote host key) and tests a
+// replication target. Backend: handlers/sshkeys.go.
+let _sshIdentity = null;
+
+async function loadSSHIdentity() {
+  const body = document.getElementById('ssh-id-body');
+  try {
+    const r = await fetch('/api/ssh/identity');
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    _sshIdentity = d;
+    if (!body) return d;
+    const id = d.identity;
+    const created = id.created ? new Date(id.created).toLocaleString() : '';
+    body.innerHTML = `
+      <div style="font-family:var(--font-mono,monospace);font-size:12px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;word-break:break-all;user-select:all;">${esc(id.public_key)}</div>
+      <div style="display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:12px;margin-top:10px;color:var(--text-2);">
+        <span style="color:var(--text-3);">Fingerprint</span><code style="word-break:break-all;">${esc(id.fingerprint)}</code>
+        <span style="color:var(--text-3);">Account</span><span>${esc(id.user)}@${esc(id.host)}</span>
+        ${created ? `<span style="color:var(--text-3);">Created</span><span>${esc(created)}</span>` : ''}
+      </div>`;
+    return d;
+  } catch (e) {
+    if (body) body.innerHTML = `<div style="color:var(--accent-danger);font-size:13px;">${esc(e.message)}</div>`;
+    return null;
+  }
+}
+
+function _sshwCopy(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(() => showToast('Copied to clipboard.', 'success'))
+      .catch(() => showToast('Copy failed: select the text and copy it by hand.', 'error'));
+  } else {
+    showToast('Copy is not available here: select the text and copy it by hand.', 'error');
+  }
+}
+
+async function copySSHPublicKey() {
+  const d = _sshIdentity || await loadSSHIdentity();
+  if (d) _sshwCopy(d.identity.public_key);
+}
+
+async function downloadSSHPublicKey() {
+  const d = _sshIdentity || await loadSSHIdentity();
+  if (!d) return;
+  const blob = new Blob([d.identity.public_key + '\n'], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = (d.identity.host || 'znas') + '-znas.pub';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+async function confirmRegenerateSSHKey() {
+  const d = _sshIdentity || await loadSSHIdentity();
+  const targets = (d && d.affected_targets) || [];
+  const list = targets.length
+    ? `<p style="margin:10px 0 6px;">These use the current key and stop working until the new key is authorized on them:</p>
+       <ul style="margin:0;padding-left:18px;">${targets.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+       <p style="margin:10px 0 0;color:var(--text-3);font-size:12px;">InterLink peers get the new key by repairing the link from the InterLink page.</p>`
+    : '<p style="margin:10px 0 0;">No replication task or InterLink uses it in the settings of this server.</p>';
+  showConfirm({
+    title: 'Regenerate the SSH key?',
+    body: `<p style="margin:0;">A new key pair replaces the current one. The old one is kept next to it as a <code>.bak</code> file.</p>${list}`,
+    confirmText: 'Regenerate',
+    danger: true,
+    onConfirm: async () => {
+      try {
+        const r = await fetch('/api/ssh/identity/regenerate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || r.statusText);
+        showToast('New SSH key created. Authorize it on your servers again.', 'success');
+        loadSSHIdentity();
+      } catch (e) { showToast('Regenerate failed: ' + e.message, 'error'); }
+    },
+  });
+}
+
+// ── Wizard ──────────────────────────────────────────────────────────────────
+let _sshw = { mode: 'authorize', step: 'target', target: null, keys: [], status: '', from: null };
+
+function _sshwShow(step) {
+  _sshw.step = step;
+  ['target', 'hostkey', 'manual', 'result'].forEach(s =>
+    document.getElementById('sshw-step-' + s).classList.toggle('hidden', s !== step));
+  const next = document.getElementById('sshw-next');
+  const labels = { target: _sshw.mode === 'test' ? 'Run Test' : 'Check Host Key', hostkey: 'Authorize', manual: 'Test', result: 'Test Again' };
+  next.textContent = labels[step];
+  next.disabled = false;
+  document.getElementById('sshw-back').classList.toggle('hidden', step === 'target');
+  document.getElementById('sshw-cancel').textContent = step === 'result' ? 'Close' : 'Cancel';
+}
+
+function _sshwAlert(msg) {
+  const el = document.getElementById('sshw-alert');
+  el.textContent = msg || '';
+  el.classList.toggle('hidden', !msg);
+}
+
+function openSSHWizard(mode, prefill) {
+  _sshw = { mode: mode === 'test' ? 'test' : 'authorize', step: 'target', target: null, keys: [], status: '', from: (prefill && prefill.from) || null };
+  const p = prefill || {};
+  document.getElementById('sshw-title').textContent = _sshw.mode === 'test' ? 'Test a Server' : 'Authorize on a Server';
+  document.getElementById('sshw-intro').textContent = _sshw.mode === 'test'
+    ? 'Checks that this server can replicate to the remote: port, host key, key login, zfs and the destination.'
+    : 'Copies this server’s SSH key to a remote server, the way ssh-copy-id does, then tests it. You confirm the remote host key before any password is sent.';
+  document.getElementById('sshw-host').value = p.host || '';
+  document.getElementById('sshw-port').value = p.port || 22;
+  document.getElementById('sshw-user').value = p.user || '';
+  document.getElementById('sshw-dataset').value = p.dataset || '';
+  document.getElementById('sshw-password').value = '';
+  document.getElementById('sshw-replace').checked = false;
+  document.getElementById('sshw-checks').innerHTML = '';
+  document.getElementById('sshw-result-msg').innerHTML = '';
+  _sshwAlert('');
+  _sshwShow('target');
+  const m = document.getElementById('modal-ssh-wizard');
+  document.body.appendChild(m); // stack above a replication dialog it was opened from
+  m.classList.remove('hidden');
+  setTimeout(() => document.getElementById(p.host ? 'sshw-user' : 'sshw-host').focus(), 50);
+}
+
+// From a replication form: prefill from its fields, write them back on success.
+function openSSHWizardFrom(hostId, userId, dsId) {
+  if (!currentUser || currentUser.role !== 'admin') {
+    showToast('Only an administrator can authorize SSH keys.', 'error');
+    return;
+  }
+  const v = id => ((document.getElementById(id) || {}).value || '').trim();
+  openSSHWizard('authorize', { host: v(hostId), user: v(userId), dataset: v(dsId), from: { hostId, userId, dsId } });
+}
+
+function closeSSHWizard() {
+  document.getElementById('sshw-password').value = '';
+  document.getElementById('modal-ssh-wizard').classList.add('hidden');
+}
+
+function _sshwBack() {
+  _sshwAlert('');
+  document.getElementById('sshw-password').value = '';
+  _sshwShow('target');
+}
+
+function _sshwReadTarget() {
+  const host = document.getElementById('sshw-host').value.trim();
+  const port = parseInt(document.getElementById('sshw-port').value, 10) || 22;
+  const user = document.getElementById('sshw-user').value.trim() || 'root';
+  const dataset = document.getElementById('sshw-dataset').value.trim();
+  if (!host) { _sshwAlert('Enter the remote host.'); return null; }
+  return { host, port, user, dataset };
+}
+
+async function _sshwPost(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  let d = {};
+  try { d = await r.json(); } catch (_) {}
+  return { ok: r.ok, d };
+}
+
+async function _sshwNext() {
+  const next = document.getElementById('sshw-next');
+  _sshwAlert('');
+  if (_sshw.step === 'target') {
+    const t = _sshwReadTarget();
+    if (!t) return;
+    _sshw.target = t;
+    if (_sshw.mode === 'test') return _sshwRunTest('');
+    next.disabled = true; next.textContent = 'Checking…';
+    try {
+      const [{ ok, d }, id] = await Promise.all([
+        _sshwPost('/api/ssh/hostkeys', { host: t.host, port: t.port, user: t.user }),
+        _sshIdentity ? Promise.resolve(_sshIdentity) : loadSSHIdentity(),
+      ]);
+      if (!ok) throw new Error(d.error || 'scan failed');
+      _sshw.keys = d.keys || [];
+      _sshw.status = d.status;
+      _sshwRenderHostKeys(id);
+      _sshwShow('hostkey');
+      document.getElementById('sshw-password').focus();
+    } catch (e) {
+      _sshwAlert(e.message);
+      _sshwShow('target');
+    }
+    return;
+  }
+  if (_sshw.step === 'hostkey') {
+    const replace = document.getElementById('sshw-replace').checked;
+    if (_sshw.status === 'mismatch' && !replace) {
+      _sshwAlert('The host key changed. Tick the box only if you know the server was reinstalled.');
+      return;
+    }
+    const pw = document.getElementById('sshw-password').value;
+    if (!pw) { _sshwAlert('Enter the password of ' + _sshw.target.user + '@' + _sshw.target.host + '.'); return; }
+    next.disabled = true; next.textContent = 'Authorizing…';
+    const t = _sshw.target;
+    let res;
+    try {
+      res = await _sshwPost('/api/ssh/authorize', { host: t.host, port: t.port, user: t.user, password: pw,
+        fingerprints: _sshw.keys.map(k => k.fingerprint), replace_host_key: replace });
+    } catch (e) {
+      res = { ok: false, d: { error: e.message } };
+    }
+    document.getElementById('sshw-password').value = '';
+    if (!res.ok) {
+      const code = res.d.code || '';
+      if (code === 'password_login_off') {
+        const d = _sshIdentity || await loadSSHIdentity();
+        document.getElementById('sshw-manual-dest').textContent = t.user + '@' + t.host;
+        document.getElementById('sshw-oneliner').textContent = d ? d.one_liner : '';
+        _sshwShow('manual');
+        return;
+      }
+      if (code === 'host_key_not_confirmed') {
+        _sshwShow('target');
+        _sshwAlert('The server presented other host keys than the ones shown. Check the host and try again.');
+        return;
+      }
+      if (code === 'sshpass_missing') document.getElementById('sshw-sshpass').classList.remove('hidden');
+      _sshwAlert(res.d.error || 'Authorize failed');
+      _sshwShow('hostkey');
+      return;
+    }
+    _sshwWriteBack();
+    const msg = res.d.added ? 'The key was added to ' : 'The key was already authorized on ';
+    return _sshwRunTest(`<span style="color:var(--accent-3);font-weight:600;">${esc(msg + t.user + '@' + t.host)}.</span>`);
+  }
+  // manual / result: (re)run the test
+  return _sshwRunTest(_sshw.step === 'result' ? (_sshw.header || '') : '');
+}
+
+function _sshwRenderHostKeys(id) {
+  const t = _sshw.target;
+  const st = document.getElementById('sshw-hostkey-status');
+  const kh = `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`;
+  if (_sshw.status === 'match') {
+    st.innerHTML = `<span style="color:var(--accent-3);">This server is already known and its host key has not changed.</span>`;
+  } else if (_sshw.status === 'mismatch') {
+    st.innerHTML = `<div style="color:var(--accent-danger);font-weight:600;margin-bottom:4px;">The host key is not the one this server saw before.</div>
+      <div style="color:var(--text-2);">Another machine could be answering at this address. Continue only if you know ${esc(t.host)} was reinstalled.</div>`;
+  } else {
+    st.innerHTML = `<div style="color:var(--text-2);">First connection to ${esc(t.host)}. Check that this fingerprint is the one the server shows with <code>${esc(kh)}</code> before you go on.</div>`;
+  }
+  document.getElementById('sshw-hostkey-list').innerHTML = _sshw.keys.map(k =>
+    `<div style="display:flex;gap:10px;align-items:baseline;font-size:12px;"><span style="color:var(--text-3);min-width:150px;">${esc(k.type)}</span><code style="word-break:break-all;">${esc(k.fingerprint)}</code></div>`).join('');
+  document.getElementById('sshw-replace-wrap').classList.toggle('hidden', _sshw.status !== 'mismatch');
+  document.getElementById('sshw-dest').textContent = t.user + '@' + t.host;
+  const needPass = id && !id.sshpass;
+  document.getElementById('sshw-sshpass').classList.toggle('hidden', !needPass);
+}
+
+async function installSshpassForWizard() {
+  const b = document.getElementById('sshw-sshpass-btn');
+  b.disabled = true; b.textContent = 'Installing…';
+  try {
+    const r = await fetch('/api/ssh/install-sshpass', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    if (_sshIdentity) _sshIdentity.sshpass = true;
+    document.getElementById('sshw-sshpass').classList.add('hidden');
+    _sshwAlert('');
+    showToast('sshpass installed.', 'success');
+  } catch (e) {
+    _sshwAlert('Installing sshpass failed: ' + e.message);
+  } finally {
+    b.disabled = false; b.textContent = 'Install sshpass';
+  }
+}
+
+function _sshwWriteBack() {
+  const f = _sshw.from, t = _sshw.target;
+  if (!f || !t) return;
+  const set = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.value = v; };
+  set(f.hostId, t.host);
+  const curUser = ((document.getElementById(f.userId) || {}).value || '').trim();
+  if (t.user !== 'root' || curUser) set(f.userId, t.user);
+  if (t.dataset) set(f.dsId, t.dataset);
+}
+
+const _sshwIcons = {
+  ok:   '<path d="M20 6 9 17l-5-5"/>',
+  fail: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  warn: '<path d="M12 8v5"/><path d="M12 17h.01"/>',
+  skip: '<path d="M5 12h14"/>',
+};
+const _sshwColors = { ok: 'var(--accent-3)', fail: 'var(--accent-danger)', warn: '#ff9f0a', skip: 'var(--text-3)' };
+
+async function _sshwRunTest(headerHTML) {
+  const t = _sshw.target;
+  const next = document.getElementById('sshw-next');
+  _sshw.header = headerHTML || '';
+  _sshwShow('result');
+  next.disabled = true; next.textContent = 'Testing…';
+  document.getElementById('sshw-result-msg').innerHTML = headerHTML || '';
+  document.getElementById('sshw-checks').innerHTML = '<div style="color:var(--text-3);font-size:13px;">Testing ' + esc(t.user + '@' + t.host) + '…</div>';
+  try {
+    const { ok, d } = await _sshwPost('/api/ssh/test', { host: t.host, port: t.port, user: t.user, dataset: t.dataset });
+    if (!ok) throw new Error(d.error || 'test failed');
+    document.getElementById('sshw-checks').innerHTML = (d.checks || []).map(c => `
+      <div style="display:flex;gap:10px;align-items:flex-start;">
+        <svg class="znas-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${_sshwColors[c.status] || 'currentColor'}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0;margin-top:2px;">${_sshwIcons[c.status] || ''}</svg>
+        <div style="min-width:0;font-size:13px;">
+          <div style="color:${c.status === 'skip' ? 'var(--text-3)' : 'var(--text-1)'};">${esc(c.label)}</div>
+          ${c.detail ? `<div style="color:var(--text-3);font-size:12px;word-break:break-word;">${esc(c.detail)}</div>` : ''}
+          ${c.fix ? `<div style="color:var(--text-2);font-size:12px;margin-top:2px;word-break:break-word;user-select:all;">${esc(c.fix)}</div>` : ''}
+        </div>
+      </div>`).join('');
+    const summary = d.ok
+      ? `<span style="color:var(--accent-3);">Ready: this server can replicate to ${esc(t.user + '@' + t.host)}.</span>`
+      : `<span style="color:var(--accent-danger);">Not ready yet: fix the first failed line and test again.</span>`;
+    document.getElementById('sshw-result-msg').innerHTML = (headerHTML ? headerHTML + '<br>' : '') + summary;
+  } catch (e) {
+    document.getElementById('sshw-checks').innerHTML = '';
+    _sshwAlert(e.message);
+  }
+  next.disabled = false; next.textContent = 'Test Again';
+}
 
 // ===== Global confirm modal =================================================
 // Usage: showConfirm({ title, body, confirmText, danger, onConfirm })

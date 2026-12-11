@@ -203,6 +203,11 @@ func finishBackup(opts backup.ExportOptions, files map[string][]byte) (backup.Ma
 		inv.Warnings = append(inv.Warnings, "SMB passwords could not be read ("+err.Error()+"); users will set them again after the import")
 	}
 	files["system/hostname"] = []byte(system.GetHostname() + "\n")
+	// The server's SSH key and pinned hosts: custom replication targets and
+	// sshfs mounts keep working on the machine the backup is restored to.
+	for n, b := range system.SSHIdentityFiles() {
+		files["system/ssh/"+n] = b
+	}
 
 	var smbShares []system.SMBShare
 	_ = json.Unmarshal(files["config/shares.json"], &smbShares)
@@ -575,6 +580,13 @@ func runImport(j *importJob, pi *pendingImport, req applyReq, user, role string)
 	j.logf("✓ Current settings saved (Settings → Backup & Migration → Roll back undoes the import)")
 	_ = snap
 
+	// Whether this server already authorized its own SSH key somewhere,
+	// read before the imported settings replace the local ones.
+	localSSHInUse := false
+	if cur, err := config.LoadAppConfig(); err == nil {
+		localSSHInUse = len(cur.InterLink) > 0 || len(cur.Replication) > 0
+	}
+
 	// 2. Settings files.
 	if err := writeConfigFiles(dir, files, m.Options.IncludeCerts); err != nil {
 		fail("writing the settings", err)
@@ -691,6 +703,22 @@ func runImport(j *importJob, pi *pendingImport, req applyReq, user, role string)
 
 	// 7. VMs & containers.
 	importIncus(j, files, req.NetworkMap)
+
+	// 7b. SSH identity: taken over unless this server's own key is already
+	// in use by its InterLinks or replication tasks.
+	sshFiles := map[string][]byte{}
+	for n, b := range files {
+		if strings.HasPrefix(n, "system/ssh/") {
+			sshFiles[strings.TrimPrefix(n, "system/ssh/")] = b
+		}
+	}
+	if len(sshFiles) > 0 {
+		if msg, err := system.RestoreSSHIdentity(sshFiles, pi.setup || !localSSHInUse); err != nil {
+			j.logf("! SSH key: %v", err)
+		} else if msg != "" {
+			j.logf("✓ %s", msg)
+		}
+	}
 
 	// 8. Hostname.
 	if req.RestoreHostname {

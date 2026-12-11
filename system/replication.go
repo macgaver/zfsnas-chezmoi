@@ -85,7 +85,7 @@ func RunReplication(task *config.ReplicationTask, send func(string), existingSna
 	}
 	sendArgs = append(sendArgs, fullSnapName)
 
-	receiveCmd := fmt.Sprintf("sudo zfs receive -F %s", shellQuote(task.RemoteDataset))
+	receiveCmd := fmt.Sprintf("%s receive -F %s", remoteZFSCmd(sshTarget), shellQuote(task.RemoteDataset))
 
 	send(fmt.Sprintf("sudo zfs %s → ssh %s %s", strings.Join(sendArgs, " "), sshTarget, receiveCmd))
 	send("─────────────────────────────────────────")

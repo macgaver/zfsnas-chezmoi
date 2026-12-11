@@ -388,6 +388,22 @@ func NewRouter(staticFS fs.FS, readFile func(string) ([]byte, error), appCfg *co
 	r.Handle("/api/prereqs/install-service",
 		RequireAuth(RequireAdmin(http.HandlerFunc(HandleInstallService)))).Methods("POST")
 
+	// --- SSH key of this server (admin only; discussion #172) ---
+	r.Handle("/api/ssh/identity",
+		RequireAuth(RequireAdmin(http.HandlerFunc(HandleSSHIdentity)))).Methods("GET")
+	r.Handle("/api/ssh/identity/pub",
+		RequireAuth(RequireAdmin(http.HandlerFunc(HandleSSHIdentityPub)))).Methods("GET")
+	r.Handle("/api/ssh/identity/regenerate",
+		RequireAuth(RequireAdmin(http.HandlerFunc(HandleSSHIdentityRegenerate)))).Methods("POST")
+	r.Handle("/api/ssh/hostkeys",
+		RequireAuth(RequireAdmin(http.HandlerFunc(HandleSSHHostKeys)))).Methods("POST")
+	r.Handle("/api/ssh/authorize",
+		RequireAuth(RequireAdmin(http.HandlerFunc(HandleSSHAuthorize)))).Methods("POST")
+	r.Handle("/api/ssh/test",
+		RequireAuth(RequireAdmin(http.HandlerFunc(HandleSSHTest)))).Methods("POST")
+	r.Handle("/api/ssh/install-sshpass",
+		RequireAuth(RequireAdmin(http.HandlerFunc(HandleSSHInstallSshpass)))).Methods("POST")
+
 	// --- USB appliance: SSH unlock (admin only, appliance mode only) ---
 	r.Handle("/api/appliance/ssh-access",
 		RequireAuth(RequireAdmin(http.HandlerFunc(HandleApplianceSSHAccess)))).Methods("POST")

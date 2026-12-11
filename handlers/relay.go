@@ -105,6 +105,7 @@ var relaySlowPrefixes = []string{
 	"/api/sudoers/",              // sudo/visudo validation
 	"/api/webproxy/report/",      // access report: scans months of compressed logs
 	"/api/webproxy/domains/test", // DNS provider API round trip
+	"/api/ssh/",                  // key copy / target test: ssh round trips, apt for sshpass
 }
 
 // relayProxyTimeout returns the per-request deadline for a relayed path: a
