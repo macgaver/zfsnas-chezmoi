@@ -59,7 +59,7 @@ of that exact name, so do not rename published files.
 ## Publishing the image
 
 Images are published on **github.com/macgaver/znas-usb-appliance**, where the
-portal's Platform → USB Appliance Upgrades card looks for them. Each release
+portal's Platform → Appliance Upgrades card looks for them. Each release
 carries three assets: the `.iso`, its `.sha256`, and a cosign `.sig` made with
 the same key as the portal binary. **The portal refuses an image without a
 valid signature.** Drafts and pre-releases are ignored by the portal.

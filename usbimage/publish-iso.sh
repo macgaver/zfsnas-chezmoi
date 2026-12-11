@@ -1,6 +1,6 @@
 #!/bin/bash
 # Publish a built appliance image as a GitHub release on the appliance repo
-# (macgaver/znas-usb-appliance), where the portal's "USB Appliance Upgrades"
+# (macgaver/znas-usb-appliance), where the portal's "Appliance Upgrades"
 # card looks for it.
 #
 # GitHub release assets are the right home for this: they do NOT count against
@@ -65,7 +65,7 @@ default_notes() {
     cat <<NOTES
 ZNAS USB appliance image **${VERSION}**: Ubuntu ${UBUNTU} LTS with the ZNAS portal ${IMAGE_VERSION}${INCUS_VERSION:+, Incus **${INCUS_VERSION}**}${RUSTFS_VERSION:+ and RustFS **${RUSTFS_VERSION}** (S3 server)}.
 
-**Upgrading an appliance:** Platform → USB Appliance Upgrades. Your settings are kept.
+**Upgrading an appliance:** Platform → Appliance Upgrades. Your settings are kept.
 
 **New stick:** flash \`${base}\` with balenaEtcher, Rufus (dd mode) or \`dd\`, then boot it and open the address shown on screen.
 - USB stick: **8 GB minimum**, **32 GB or more on USB 3 (or faster) recommended**.

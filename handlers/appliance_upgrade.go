@@ -71,7 +71,7 @@ type applianceUpgradeJob struct {
 	Mode     string // "stage": write, then wait for the admin; "reboot": reboot once written
 	Bytes    int64  // downloading: bytes fetched; verifying: bytes hashed
 	Total    int64
-	StagedOn string // where the image is downloaded: "pool tank" / "the USB stick"
+	StagedOn string // where the image is downloaded: "pool tank" / "the boot disk"
 	Err      string
 	cancel   context.CancelFunc
 }
@@ -89,7 +89,7 @@ const applianceTmpDirName = ".znas-appliance-tmp"
 // applianceStaging is where an upgrade downloads the image.
 type applianceStaging struct {
 	Dir  string
-	Desc string // "pool tank" or "the USB stick", for the UI and audit log
+	Desc string // "pool tank" or "the boot disk", for the UI and audit log
 }
 
 // zfsPoolRoot is a pool's root dataset as a download candidate.
@@ -110,7 +110,7 @@ func chooseApplianceStaging(size int64) applianceStaging {
 	if p := pickApplianceStagingPool(listZFSPoolRoots(), size); p != nil {
 		return applianceStaging{Dir: filepath.Join(p.Mountpoint, applianceTmpDirName), Desc: "pool " + p.Name}
 	}
-	return applianceStaging{Dir: applianceStickStageDir(), Desc: "the USB stick"}
+	return applianceStaging{Dir: applianceStickStageDir(), Desc: "the boot disk"}
 }
 
 // pickApplianceStagingPool returns the healthy, mounted, writable pool with
@@ -353,7 +353,7 @@ func readApplianceWriteState() applianceWriteState {
 	default:
 		// Log without rc and no live unit: the unit was killed.
 		st.Phase = "failed"
-		st.Err = "the image write stopped unexpectedly — the stick may not boot; run the upgrade again before rebooting"
+		st.Err = "the image write stopped unexpectedly — the boot disk may not boot; run the upgrade again before rebooting"
 	}
 	return st
 }
@@ -419,7 +419,7 @@ func HandleApplianceUpgradeStatus(w http.ResponseWriter, r *http.Request) {
 // fresh GitHub lookup.
 func HandleApplianceUpgradeCheck(w http.ResponseWriter, r *http.Request) {
 	if !system.ApplianceMode() {
-		jsonErr(w, http.StatusBadRequest, "not running on the USB appliance")
+		jsonErr(w, http.StatusBadRequest, "not running on the appliance")
 		return
 	}
 	jsonOK(w, applianceUpgradeStatus(refreshApplianceCheck()))
@@ -468,12 +468,12 @@ func applianceUpgradeStatus(chk applianceCheckResult) map[string]any {
 // download → verify → write for the newest published image.
 func HandleApplianceUpgradeApply(w http.ResponseWriter, r *http.Request) {
 	if !system.ApplianceMode() {
-		jsonErr(w, http.StatusBadRequest, "not running on the USB appliance")
+		jsonErr(w, http.StatusBadRequest, "not running on the appliance")
 		return
 	}
 	if !system.ApplianceBootedToRAM() {
 		jsonErr(w, http.StatusConflict,
-			`The appliance was started with "run from stick", so the image on the stick is in use. Reboot and let the default "load OS to RAM" entry start, then upgrade.`)
+			`The appliance was started with "run from stick", so the image on the boot disk is in use. Reboot and let the default "load OS to RAM" entry start, then upgrade.`)
 		return
 	}
 	if bad := system.UnavailableIncusStoragePools(); len(bad) > 0 {
@@ -564,7 +564,7 @@ func runApplianceUpgrade(ctx context.Context, rel updater.ApplianceImageRelease,
 	staging := chooseApplianceStaging(rel.ISOSize)
 	if err := os.MkdirAll(staging.Dir, 0700); err != nil && staging.Dir != applianceStickStageDir() {
 		log.Printf("[appliance-upgrade] %s not usable (%v) — downloading to the stick instead", staging.Dir, err)
-		staging = applianceStaging{Dir: applianceStickStageDir(), Desc: "the USB stick"}
+		staging = applianceStaging{Dir: applianceStickStageDir(), Desc: "the boot disk"}
 		err = os.MkdirAll(staging.Dir, 0700)
 		if err != nil {
 			failApplianceJob(fmt.Errorf("settings partition not writable: %w", err), user, role, rel.Version)
@@ -641,9 +641,9 @@ func runApplianceUpgrade(ctx context.Context, rel updater.ApplianceImageRelease,
 		}
 		if ws.Phase == "done" {
 			clearApplianceStaged("", "")
-			details := "image " + rel.Version + " written to the stick — reboot to start it"
+			details := "image " + rel.Version + " written to the boot disk — reboot to start it"
 			if mode == "reboot" {
-				details = "image " + rel.Version + " written to the stick — rebooting into it"
+				details = "image " + rel.Version + " written to the boot disk — rebooting into it"
 			}
 			audit.Log(audit.Entry{User: user, Role: role, Action: "appliance-upgrade",
 				Target: rel.Version, Result: audit.ResultOK, Details: details})
@@ -678,7 +678,7 @@ func checkApplianceStageSpace(dir string, size int64) error {
 	free := int64(st.Bavail) * int64(st.Bsize)
 	need := size + 128<<20
 	if free < need {
-		return fmt.Errorf("not enough room on the stick's settings partition: the image needs %d MiB, %d MiB free",
+		return fmt.Errorf("not enough room on the boot disk's settings partition: the image needs %d MiB, %d MiB free",
 			need>>20, free>>20)
 	}
 	return nil

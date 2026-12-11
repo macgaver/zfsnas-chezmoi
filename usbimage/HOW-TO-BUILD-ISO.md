@@ -197,7 +197,7 @@ prints the portal address. Open it in a browser and create the first admin at
 
 ## 7. Upgrades, signing and publishing
 
-Appliances upgrade themselves from **Platform → USB Appliance Upgrades**. The
+Appliances upgrade themselves from **Platform → Appliance Upgrades**. The
 portal looks for releases on `github.com/macgaver/znas-usb-appliance` and
 **installs only images signed with the project's key**. Its public key is
 built into the portal, in `internal/updater/pubkey.go`.

@@ -1637,7 +1637,7 @@
         <div id="ptab-panel-optfeat">
           <div class="card" style="max-width:960px;">
             <p style="font-size:13px;color:var(--text-3);margin-bottom:14px;">These packages are not required for core ZNAS functionality but enable additional features.</p>
-            <p class="appliance-only" style="font-size:13px;color:var(--text-2);margin:-6px 0 14px;">On the USB appliance every feature is built into the read-only OS image, so features cannot be added or removed here. They are updated together with the image from <strong>Platform → USB Appliance Upgrades</strong>.</p>
+            <p class="appliance-only" style="font-size:13px;color:var(--text-2);margin:-6px 0 14px;">On the USB appliance every feature is built into the read-only OS image, so features cannot be added or removed here. They are updated together with the image from <strong>Platform → Appliance Upgrades</strong>.</p>
             <div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);">
               <div style="flex:1;">
                 <span style="color:var(--text-1);font-size:14px;font-weight:500;">iSCSI block storage sharing</span>
@@ -2298,7 +2298,7 @@
         </div>
 
         <!-- OS Packages card (hidden on the USB appliance: its OS is the read-only
-             image, upgraded as a whole by the USB Appliance Upgrades card below) -->
+             image, upgraded as a whole by the Appliance Upgrades card below) -->
         <div class="card appliance-hide">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
             <div style="min-width:0;">
@@ -2345,12 +2345,12 @@
           </div>
         </div>
 
-        <!-- USB Appliance Upgrades card (appliance-only; replaces OS Packages there).
+        <!-- Appliance Upgrades card (appliance-only; replaces OS Packages there).
              Images come from github.com/macgaver/znas-usb-appliance. -->
         <div class="card appliance-only" id="appliance-upgrade-card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
             <div style="min-width:0;">
-              <h3 style="margin-bottom:2px;">USB Appliance Upgrades</h3>
+              <h3 style="margin-bottom:2px;">Appliance Upgrades</h3>
               <div id="appl-info-line" style="font-size:13px;color:var(--text-3);">Loading…</div>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -2373,7 +2373,7 @@
           <div style="display:flex;gap:14px;align-items:flex-start;margin-bottom:16px;padding:14px 16px;border-radius:var(--radius-sm);background:linear-gradient(135deg,rgba(191,90,242,0.10),rgba(10,132,255,0.10));border:1px solid rgba(10,132,255,0.30);">
             <span style="font-size:26px;line-height:1;color:var(--accent-2);flex-shrink:0;margin-top:1px;"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></span>
             <div style="min-width:0;">
-              <div style="font-size:14px;font-weight:700;color:var(--text-1);margin-bottom:3px;">Congratulations — you are running the ZNAS USB Appliance</div>
+              <div style="font-size:14px;font-weight:700;color:var(--text-1);margin-bottom:3px;">Congratulations — you are running the ZNAS Appliance</div>
               <div style="font-size:13px;color:var(--text-2);line-height:1.55;">The most secure ZNAS platform: an <strong>immutable, read-only OS</strong> that cannot drift or be tampered with, and <strong>one-click platform upgrades</strong> that swap in a new signed image while keeping every setting.</div>
             </div>
           </div>
@@ -2392,7 +2392,7 @@
             <div style="display:flex;gap:4px;margin-top:6px;font-size:11px;color:var(--text-3);">
               <span id="appl-seg-label-1" style="flex:1;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:var(--accent-2);flex-shrink:0;"></span>Download</span>
               <span id="appl-seg-label-2" style="flex:1;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:var(--accent-1);flex-shrink:0;"></span>Verify signature</span>
-              <span id="appl-seg-label-3" style="flex:1;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:#ff453a;flex-shrink:0;"></span>Write to USB stick</span>
+              <span id="appl-seg-label-3" style="flex:1;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:#ff453a;flex-shrink:0;"></span>Write to boot disk</span>
             </div>
             <div id="appl-job-actions" style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"></div>
             <div id="appl-job-log" style="display:none;margin-top:12px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px 14px;font-family:'SF Mono',monospace;font-size:12px;line-height:1.6;max-height:260px;overflow-y:auto;white-space:pre-wrap;color:var(--accent-3);"></div>
@@ -8543,21 +8543,21 @@ Select the Console tab to load.</pre>
     <div class="modal-header">
       <div style="display:flex;align-items:center;gap:10px;">
         <span style="font-size:24px;line-height:1;"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><circle cx="10" cy="7" r="1"/><circle cx="4" cy="20" r="1"/><path d="M4.7 19.3 19 5"/><path d="m21 3-3 1 2 2Z"/><path d="M9.26 7.68 5 12l2 5"/><path d="m10 14 5 2 3.5-3.5"/><path d="m18 12 1-1 1 1-1 1Z"/></svg></span>
-        <h3 style="margin:0;">Upgrade the USB Appliance</h3>
+        <h3 style="margin:0;">Upgrade the Appliance</h3>
       </div>
       <button class="modal-close" onclick="document.getElementById('modal-appliance-upgrade').classList.add('hidden')"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
     </div>
     <div class="modal-body" style="padding-top:4px;">
       <div id="appl-modal-summary" style="font-size:13px;color:var(--text-2);line-height:1.6;margin-bottom:14px;"></div>
       <div style="font-size:13px;color:var(--text-2);line-height:1.6;margin-bottom:14px;">
-        The new image is downloaded to the stick's settings partition, its signature is checked,
-        then it replaces the OS image at the front of the stick. <strong>Your settings, users, shares
+        The new image is downloaded to the boot disk's settings partition, its signature is checked,
+        then it replaces the OS image at the front of the boot disk. <strong>Your settings, users, shares
         and pools are kept</strong> — they live on a separate partition that is not written to.
         <span id="appl-modal-when">Nothing changes until you reboot.</span>
       </div>
       <div style="background:rgba(245,166,35,0.08);border:1px solid rgba(245,166,35,0.28);border-radius:var(--radius-sm);padding:12px 16px;margin-bottom:6px;">
         <div style="font-size:13px;color:var(--text-2);line-height:1.6;">
-          <strong style="color:#f5a623;">Do not unplug the stick or power off</strong> while the image is being
+          <strong style="color:#f5a623;">Do not unplug the boot disk or power off</strong> while the image is being
           written (a few minutes). Rebooting from the portal is blocked until it finishes.
         </div>
       </div>
@@ -35118,7 +35118,7 @@ const _GUIDE_TOPICS = [
       ${_gIdeas([
         ['Roles', '<em>admin</em> (everything), <em>standard</em> (pick from 11 permissions), <em>read-only</em>, and <em>smb-only</em> (file sharing only).'],
         ['Two-factor login', 'Turn on TOTP for any account from its user settings; use an authenticator app.'],
-        ['Updates', window._appliance ? 'Platform → USB Appliance Upgrades installs new signed images; the portal updates separately.' : 'Platform → ZNAS Instant Update installs new signed releases in seconds.'],
+        ['Updates', window._appliance ? 'Platform → Appliance Upgrades installs new signed images; the portal updates separately.' : 'Platform → ZNAS Instant Update installs new signed releases in seconds.'],
         ['Many servers', 'Link several ZNAS with InterLink and switch between them from the server name menu.'],
       ])}
       <div class="guide-actions">${_gBtn('Manage users', 'users', true)}${_gBtn('Security settings', 'security')}${_gBtn('Open Platform', 'platform', false, false)}</div>
@@ -35345,7 +35345,7 @@ function _renderApplianceUpgrade(d) {
     if (!latest.sig_url || !latest.sha256_url) {
       html += `<div style="margin-top:8px;color:#ff453a;font-size:13px;">This image has no signature or checksum published, so it cannot be installed.</div>`;
     } else if (!d.toram) {
-      html += `<div style="margin-top:8px;color:#f5a623;font-size:13px;">This boot used "run from stick", so the image on the stick is in use and cannot be replaced. `
+      html += `<div style="margin-top:8px;color:#f5a623;font-size:13px;">This boot used "run from stick", so the image on the boot disk is in use and cannot be replaced. `
         + `Reboot and let the default <strong>load OS to RAM</strong> entry start, then upgrade from here.</div>`;
     }
   } else {
@@ -35409,18 +35409,18 @@ function _renderApplianceJob(job) {
       // No byte count available (stick not identified): show motion, not a frozen 0%.
       fills = [100, 100, job.indeterminate ? 100 : pct]; active = 3;
       pctText = job.indeterminate ? 'in progress…' : sized;
-      label = `Writing image ${ver} to the USB stick — do not unplug or power off`;
+      label = `Writing image ${ver} to the boot disk — do not unplug or power off`;
       break;
     case 'done':
       fills = [100, 100, 100];
       if (reboot) {
-        label = `Image ${ver} is on the stick — rebooting into it now. Your settings are kept.`;
+        label = `Image ${ver} is on the boot disk — rebooting into it now. Your settings are kept.`;
         if (!window._applRebootWaitStarted) {
           window._applRebootWaitStarted = true;
           setTimeout(() => { if (typeof _startRebootWait === 'function') _startRebootWait(); }, 1500);
         }
       } else {
-        label = `Image ${ver} is staged on the stick. It becomes active at the next reboot — your settings are kept.`;
+        label = `Image ${ver} is staged on the boot disk. It becomes active at the next reboot — your settings are kept.`;
         act = `<button class="btn btn-primary btn-sm" onclick="openPowerModal('reboot')">Reboot Now</button>`;
       }
       break;

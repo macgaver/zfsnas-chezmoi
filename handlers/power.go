@@ -12,7 +12,7 @@ func HandleReboot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ApplianceImageWriteActive() {
-		jsonErr(w, http.StatusConflict, "The appliance image is being written to the USB stick — rebooting now would leave it unbootable. Wait for the write to finish (Platform → USB Appliance Upgrades).")
+		jsonErr(w, http.StatusConflict, "The appliance image is being written to the boot disk — rebooting now would leave it unbootable. Wait for the write to finish (Platform → Appliance Upgrades).")
 		return
 	}
 	sess := MustSession(r)
@@ -36,7 +36,7 @@ func HandleShutdown(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ApplianceImageWriteActive() {
-		jsonErr(w, http.StatusConflict, "The appliance image is being written to the USB stick — shutting down now would leave it unbootable. Wait for the write to finish (Platform → USB Appliance Upgrades).")
+		jsonErr(w, http.StatusConflict, "The appliance image is being written to the boot disk — shutting down now would leave it unbootable. Wait for the write to finish (Platform → Appliance Upgrades).")
 		return
 	}
 	sess := MustSession(r)
