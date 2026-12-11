@@ -25678,7 +25678,7 @@ let _deleteZVolPending = null;
 let _editZVolPending = null;
 let _ezvOriginalSizeBytes = 0;
 
-function openCreateZVol() {
+function openCreateZVol(parentName) {
   ['czv-parent','czv-provisioning','czv-sync','czv-dedup',
    'czv-compression','czv-blocksize','czv-encryption','czv-enc-key'].forEach(id => initCustomSelect(id));
   const allDs = datasetCache || [];
@@ -25691,6 +25691,7 @@ function openCreateZVol() {
         return `<optgroup label="${esc(pn)}">${opts}</optgroup>`;
       }).join('')
     : allDs.map(d => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join('');
+  parentSel.value = _dsDefaultParent(typeof parentName === 'string' ? parentName : '');
   csRefresh('czv-parent');
   // Reset all fields
   document.getElementById('czv-alert').classList.add('hidden');
@@ -26157,7 +26158,18 @@ function closeZVolDetail() {
 
 // ===== End ZVol Management =====
 
-function openCreateDataset() {
+// Default parent for the Create Dataset / Create ZVol dialogs: the dataset
+// the admin asked for (row menu "New Child Dataset"), else the root of the
+// pool whose tab is open on the Datasets page, else the first entry.
+function _dsDefaultParent(wanted) {
+  const names = (datasetCache || []).map(d => d.name);
+  if (wanted && names.includes(wanted)) return wanted;
+  const tab = _dsActivePool || '';
+  if (tab && tab.indexOf('mfs:') !== 0 && names.includes(tab)) return tab;
+  return names[0] || '';
+}
+
+function openCreateDataset(parentName) {
   document.getElementById('modal-create-dataset').classList.remove('hidden');
   ['cds-quota-unit','cds-quota-type','cds-refreserv-unit','cds-compression',
    'cds-recordsize','cds-sync','cds-dedup','cds-casesensitivity',
@@ -26172,6 +26184,7 @@ function openCreateDataset() {
         return `<optgroup label="${esc(pn)}">${opts}</optgroup>`;
       }).join('')
     : allDs.map(d => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join('');
+  parentSel.value = _dsDefaultParent(typeof parentName === 'string' ? parentName : '');
   csRefresh('cds-parent');
   parentSel.onchange = _updateCDSEncVisibility;
   _updateCDSEncVisibility();
@@ -30932,6 +30945,21 @@ function toggleDsMenu(evt) {
   const dd = document.createElement('div');
   dd.className = 'row-menu-dropdown';
   dd.addEventListener('click', e => e.stopPropagation());
+
+  // Create inside this dataset: the dialogs open with it as the parent.
+  const childBtn = document.createElement('button');
+  childBtn.innerHTML = '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg> New Child Dataset';
+  childBtn.addEventListener('click', () => { closeShareMenus(); openCreateDataset(dsName); });
+  dd.appendChild(childBtn);
+
+  const childZvBtn = document.createElement('button');
+  childZvBtn.innerHTML = '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 9 3"/><path d="M21 5v6"/><path d="M3 12a9 3 0 0 0 9 3"/><path d="M18 15v6"/><path d="M15 18h6"/></svg> New ZVol Here';
+  childZvBtn.addEventListener('click', () => { closeShareMenus(); openCreateZVol(dsName); });
+  dd.appendChild(childZvBtn);
+
+  const childSep = document.createElement('hr');
+  childSep.className = 'menu-sep';
+  dd.appendChild(childSep);
 
   const snapBtn = document.createElement('button');
   snapBtn.innerHTML = '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg> Take Snapshot';
