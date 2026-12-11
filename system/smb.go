@@ -738,31 +738,47 @@ func EnsureSMBHomeDir(dataset, username string) error {
 		}
 	}
 
+	// The portal runs as an unprivileged service user: creating a folder in a
+	// root-owned dataset and handing it to another user both need sudo.
+	// (Without it the folder was never made and the [homes] share pointed at
+	// nothing.) All three commands are in the ZFSNAS_FILES sudoers alias.
 	dir := mountpoint + "/" + username
-	if out, err := exec.Command("mkdir", "-p", dir).CombinedOutput(); err != nil {
+	if out, err := exec.Command("sudo", "mkdir", "-p", dir).CombinedOutput(); err != nil {
 		return fmt.Errorf("mkdir %s: %s", dir, strings.TrimSpace(string(out)))
 	}
-	if out, err := exec.Command("chmod", "0700", dir).CombinedOutput(); err != nil {
+	if out, err := exec.Command("sudo", "chmod", "0700", dir).CombinedOutput(); err != nil {
 		return fmt.Errorf("chmod %s: %s", dir, strings.TrimSpace(string(out)))
 	}
-	if out, err := exec.Command("chown", username+":"+username, dir).CombinedOutput(); err != nil {
+	// Group = the user's primary group, which is not always a group named
+	// after the user (accounts created with a chosen GID). Named explicitly:
+	// the "user:" shorthand is not honoured by every chown (the Rust coreutils
+	// on Ubuntu 26.04 left the group as root).
+	owner := username
+	if g, err := exec.Command("id", "-gn", username).Output(); err == nil && strings.TrimSpace(string(g)) != "" {
+		owner += ":" + strings.TrimSpace(string(g))
+	}
+	if out, err := exec.Command("sudo", "chown", owner, dir).CombinedOutput(); err != nil {
 		return fmt.Errorf("chown %s: %s", dir, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
 
 // RemoveSMBHomeDirIfEmpty removes <mountpoint>/<username>/ under the given ZFS
-// dataset using rmdir, which silently succeeds only when the directory is empty.
+// dataset, only when it is empty: a home folder with files in it is kept.
 func RemoveSMBHomeDirIfEmpty(dataset, username string) error {
 	mountpoint := datasetMountpoint(dataset)
 	if mountpoint == "" {
 		return fmt.Errorf("cannot determine mountpoint for dataset %q", dataset)
 	}
 	dir := mountpoint + "/" + username
-	out, err := exec.Command("rmdir", dir).CombinedOutput()
-	if err != nil {
-		// rmdir exits non-zero when the dir is non-empty or doesn't exist — both are fine.
-		_ = out
+	// find -empty -delete removes the folder only if it has nothing in it, in
+	// one step, and does nothing when it is missing. sudo find is allowed
+	// (ZFSNAS_FILES); sudo rmdir is not, outside two scratch paths.
+	if out, err := exec.Command("sudo", "find", dir, "-maxdepth", "0", "-type", "d", "-empty", "-delete").CombinedOutput(); err != nil {
+		if strings.Contains(string(out), "No such file") {
+			return nil
+		}
+		return fmt.Errorf("remove %s: %s", dir, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -1283,4 +1299,139 @@ func shadowCopyParams(format string) string {
 	}
 	b.WriteString("   shadow:localtime = no\n")
 	return b.String()
+}
+
+// smbDistroTemplatePath is the smb.conf the Samba package installs from
+// (Debian/Ubuntu: samba-common). It holds the distro's default sections.
+var smbDistroTemplatePath = "/usr/share/samba/smb.conf"
+
+// smbDistroDefaultSections are the sections "Remove distro default sections"
+// takes out of smb.conf.
+var smbDistroDefaultSections = []string{"printers", "print$", "homes"}
+
+// RestoreSmbDistroDefaults puts back the distro default sections that
+// "Remove distro default sections" took out, copied from the Samba package's
+// own smb.conf. A section comes back only when it is active in that template
+// and not active in smb.conf today; [homes] is left out while ZNAS manages
+// home folders (skipHomes). Returns the sections it put back.
+func RestoreSmbDistroDefaults(skipHomes bool) ([]string, error) {
+	tmpl, err := os.ReadFile(smbDistroTemplatePath)
+	if err != nil {
+		return nil, fmt.Errorf("read the Samba package's default smb.conf: %w", err)
+	}
+	cur, err := os.ReadFile(smbConfPath)
+	if err != nil {
+		return nil, fmt.Errorf("read smb.conf: %w", err)
+	}
+	names := smbDistroDefaultSections
+	if skipHomes {
+		names = []string{"printers", "print$"}
+	}
+	out, restored := restoreSmbSections(string(cur), string(tmpl), names)
+	if len(restored) == 0 {
+		return nil, nil
+	}
+	if err := writeFileSudo(smbConfPath, out); err != nil {
+		return nil, err
+	}
+	return restored, nil
+}
+
+// smbSectionHeader returns the lower-case name of an ACTIVE section header
+// ("[printers]"), or "" when line is not one.
+func smbSectionHeader(line string) string {
+	t := strings.TrimSpace(line)
+	if strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]") {
+		return strings.ToLower(strings.TrimSpace(t[1 : len(t)-1]))
+	}
+	return ""
+}
+
+// smbAnyHeader reports whether line is a section header, active or commented
+// out (";[homes]", "# [printers]"): where the section before it ends.
+func smbAnyHeader(line string) bool {
+	t := strings.TrimLeft(strings.TrimSpace(line), "#; \t")
+	return strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]")
+}
+
+// restoreSmbSections copies each named section that is active in tmpl and
+// missing (as an active section outside the ZNAS blocks) from conf. The
+// copies go just before the first ZNAS-managed block, so the distro sections
+// stay above ours as in a fresh install. Pure: no file access.
+func restoreSmbSections(conf, tmpl string, names []string) (string, []string) {
+	// Sections in the template: header + lines up to the next header, minus
+	// the trailing comments/blank lines (those describe the next section).
+	tmplSec := map[string][]string{}
+	tl := strings.Split(tmpl, "\n")
+	for i := 0; i < len(tl); i++ {
+		name := smbSectionHeader(tl[i])
+		if name == "" {
+			continue
+		}
+		j := i + 1
+		for j < len(tl) && !smbAnyHeader(tl[j]) {
+			j++
+		}
+		body := tl[i:j]
+		for len(body) > 1 {
+			t := strings.TrimSpace(body[len(body)-1])
+			if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, ";") {
+				body = body[:len(body)-1]
+				continue
+			}
+			break
+		}
+		if _, dup := tmplSec[name]; !dup {
+			tmplSec[name] = body
+		}
+		i = j - 1
+	}
+
+	// Active sections in conf, outside the ZNAS blocks.
+	have := map[string]bool{}
+	inManaged := false
+	for _, line := range strings.Split(conf, "\n") {
+		if strings.Contains(line, smbBeginMarker) || strings.Contains(line, smbGlobalBeginMarker) {
+			inManaged = true
+			continue
+		}
+		if strings.Contains(line, smbEndMarker) || strings.Contains(line, smbGlobalEndMarker) {
+			inManaged = false
+			continue
+		}
+		if !inManaged {
+			if n := smbSectionHeader(line); n != "" {
+				have[n] = true
+			}
+		}
+	}
+
+	var add []string
+	var restored []string
+	for _, n := range names {
+		n = strings.ToLower(n)
+		body, ok := tmplSec[n]
+		if !ok || have[n] {
+			continue
+		}
+		add = append(add, strings.Join(body, "\n"))
+		restored = append(restored, n)
+	}
+	if len(add) == 0 {
+		return conf, nil
+	}
+	block := strings.Join(add, "\n\n") + "\n"
+
+	// Before the first ZNAS block, else at the end.
+	idx := -1
+	for _, m := range []string{smbGlobalBeginMarker, smbBeginMarker} {
+		if i := strings.Index(conf, m); i >= 0 && (idx < 0 || i < idx) {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		return strings.TrimRight(conf, "\n") + "\n\n" + block, restored
+	}
+	head := strings.TrimRight(conf[:idx], "\n")
+	return head + "\n\n" + block + "\n" + conf[idx:], restored
 }

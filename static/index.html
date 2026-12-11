@@ -9792,9 +9792,9 @@ Select the Console tab to load.</pre>
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:normal;">
           <input type="checkbox" id="smb-cfg-clean-defaults" style="width:15px;height:15px;accent-color:var(--accent-2);flex-shrink:0;">
           Remove distro default sections from smb.conf
-          <i class="info-tip tip-down" data-tip="When enabled, the [printers], [print$], and [homes] sections written by the Samba package installer are commented out in smb.conf.&#10;&#10;This prevents those sections from conflicting with your settings. The [homes] section is replaced by the one ZNAS manages when a Home Folder Dataset is configured.&#10;&#10;Recommended for most NAS setups where printing is not needed."></i>
+          <i class="info-tip tip-down" data-tip="When enabled, the [printers] and [print$] sections written by the Samba package installer are removed from smb.conf, and a distro [homes] section is commented out.&#10;&#10;This prevents those sections from conflicting with your settings. The [homes] section is replaced by the one ZNAS manages when a Home Folder Dataset is configured.&#10;&#10;Untick to put them back: they are copied again from the Samba package&#39;s default smb.conf (/usr/share/samba/smb.conf). [homes] stays out while a Home Folder Dataset is set.&#10;&#10;Recommended for most NAS setups where printing is not needed."></i>
         </label>
-        <div class="text-3 text-sm" style="margin-top:4px;">Removes [printers], [print$], and any distro-default [homes] outside the ZNAS-managed block. This action is permanent and cannot be undone.</div>
+        <div class="text-3 text-sm" style="margin-top:4px;">Removes [printers], [print$], and any distro-default [homes] outside the ZNAS-managed block. Untick to restore them from the Samba package&#39;s defaults.</div>
       </div>
       <!-- Advanced settings collapsible -->
       <div style="border-top:1px solid var(--border);padding-top:14px;margin-top:4px;">
@@ -17657,6 +17657,9 @@ async function sendCreateUserBody(body, alertEl, submitBtn) {
     }
     closeCreateUser();
     loadUsers();
+    // The user exists, but part of the setup failed (SSH login, home folder):
+    // say so instead of closing as a clean success.
+    if (data.warning) showToast('User created, but ' + data.warning, 'error');
   } finally {
     if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Create User'; }
   }
@@ -18974,11 +18977,6 @@ async function openSMBConfigureModal() {
       document.getElementById('smb-cfg-custom-global').value = cfg.custom_global || '';
       const cdEl = document.getElementById('smb-cfg-clean-defaults');
       cdEl.checked = !!cfg.clean_defaults;
-      if (cfg.clean_defaults) {
-        cdEl.disabled = true;
-        cdEl.closest('label').style.opacity = '0.5';
-        cdEl.closest('label').style.cursor = 'not-allowed';
-      }
       const soEl = document.getElementById('smb-cfg-socket-options');
       soEl.checked = !!cfg.socket_options;
       _smbCfgOrigSocketOptions = !!cfg.socket_options;
@@ -19068,9 +19066,17 @@ async function _doSaveSMBGlobalConfig(body, btn, alertEl, okEl) {
         if (ta) ta.value = cfg.custom_global || '';
       }
     } catch (_) {}
-    okEl.textContent = 'SMB settings saved.';
+    if (data.warning) {
+      // Saved, but the distro sections could not be put back: keep the
+      // dialog open on the reason.
+      alertEl.textContent = 'Saved, but ' + data.warning;
+      alertEl.classList.remove('hidden');
+      return;
+    }
+    const restored = (data.restored_sections || []).map(n => '[' + n + ']').join(', ');
+    okEl.textContent = restored ? 'SMB settings saved. Restored ' + restored + '.' : 'SMB settings saved.';
     okEl.classList.remove('hidden');
-    setTimeout(closeSMBConfigureModal, 1200);
+    setTimeout(closeSMBConfigureModal, restored ? 2500 : 1200);
   }
 }
 

@@ -321,10 +321,12 @@ func HandleCreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Create SMB home directory and update smb.conf valid users if applicable.
+	homeNote := ""
 	if appCfg, err := config.LoadAppConfig(); err == nil && appCfg.SMBHomeDataset != "" {
 		if req.SMBHomeFolder {
 			if err := system.EnsureSMBHomeDir(appCfg.SMBHomeDataset, req.Username); err != nil {
 				log.Printf("users: EnsureSMBHomeDir for %s: %v", req.Username, err)
+				homeNote = "the home folder could not be created: " + err.Error()
 			}
 		}
 		if system.IsSambaInstalled() {
@@ -353,10 +355,10 @@ func HandleCreateUser(w http.ResponseWriter, r *http.Request) {
 	)
 
 	resp := map[string]string{"id": user.ID, "username": user.Username}
-	if sshNote != "" {
-		// The portal account exists and works; surface the SSH problem rather
-		// than failing the whole creation the admin just completed.
-		resp["warning"] = sshNote
+	// The portal account exists and works; surface SSH or home-folder problems
+	// rather than failing the whole creation the admin just completed.
+	if w := joinUserNotes(sshNote, homeNote); w != "" {
+		resp["warning"] = w
 	}
 	jsonCreated(w, resp)
 }
@@ -502,11 +504,13 @@ func HandleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Create or remove SMB home directory when the flag changes.
+	homeNote := ""
 	if req.SMBHomeFolder != nil {
 		if appCfg, err := config.LoadAppConfig(); err == nil && appCfg.SMBHomeDataset != "" {
 			if enabledHome {
 				if err := system.EnsureSMBHomeDir(appCfg.SMBHomeDataset, user.Username); err != nil {
 					log.Printf("users: EnsureSMBHomeDir for %s: %v", user.Username, err)
+					homeNote = "the home folder could not be created: " + err.Error()
 				}
 			} else if disabledHome {
 				if err := system.RemoveSMBHomeDirIfEmpty(appCfg.SMBHomeDataset, user.Username); err != nil {
@@ -567,8 +571,8 @@ func HandleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	})
 
 	resp := map[string]string{"message": "user updated"}
-	if sshNote != "" {
-		resp["warning"] = sshNote
+	if w := joinUserNotes(sshNote, homeNote); w != "" {
+		resp["warning"] = w
 	}
 	jsonOK(w, resp)
 }
@@ -656,4 +660,19 @@ func HandleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	)
 
 	jsonOK(w, map[string]string{"message": "user deleted"})
+}
+
+// joinUserNotes combines the non-fatal problems of a user create/update into
+// one warning for the admin ("" when there are none).
+func joinUserNotes(notes ...string) string {
+	var out []string
+	for _, n := range notes {
+		if n != "" {
+			out = append(out, n)
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return strings.Join(out, "; ")
 }

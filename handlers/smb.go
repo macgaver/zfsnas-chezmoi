@@ -53,6 +53,7 @@ func HandleUpdateSMBGlobalConfig(appCfg *config.AppConfig) http.HandlerFunc {
 		workgroupChanged := false
 		socketOptionsChanged := false
 		prevHomeDataset := appCfg.SMBHomeDataset
+		prevCleanDefaults := appCfg.SMBCleanDefaults
 		if req.MaxSmbdProcesses != nil {
 			if *req.MaxSmbdProcesses < 1 || *req.MaxSmbdProcesses > 10000 {
 				jsonErr(w, http.StatusBadRequest, "max_smbd_processes must be between 1 and 10000")
@@ -142,6 +143,19 @@ func HandleUpdateSMBGlobalConfig(appCfg *config.AppConfig) http.HandlerFunc {
 			}
 		}
 		restartNow := req.RestartNow != nil && *req.RestartNow
+		// Unticking "Remove distro default sections" puts them back from the
+		// Samba package's own smb.conf ([homes] stays out while ZNAS manages
+		// home folders). Done before ApplySmbGlobal rewrites our block.
+		var restoredSections []string
+		restoreWarning := ""
+		if prevCleanDefaults && !appCfg.SMBCleanDefaults && system.IsSambaInstalled() {
+			restored, err := system.RestoreSmbDistroDefaults(appCfg.SMBHomeDataset != "")
+			if err != nil {
+				log.Printf("smb global config: RestoreSmbDistroDefaults: %v", err)
+				restoreWarning = "the distro default sections could not be restored: " + err.Error()
+			}
+			restoredSections = restored
+		}
 		if system.IsSambaInstalled() {
 			if err := system.ApplySmbGlobal(config.Dir(), appCfg.MaxSmbdProcesses, appCfg.SMBWorkgroup, appCfg.SMBCustomGlobal, appCfg.SMBHomeDataset, smbHomeUsernames(), appCfg.SMBCleanDefaults, appCfg.SMBSocketOptions); err != nil {
 				log.Printf("smb global config: ApplySmbGlobal: %v", err)
@@ -160,13 +174,20 @@ func HandleUpdateSMBGlobalConfig(appCfg *config.AppConfig) http.HandlerFunc {
 			Role:    sess.Role,
 			Action:  audit.ActionUpdateSettings,
 			Result:  audit.ResultOK,
-			Details: "SMB global config updated",
+			Details: smbConfigAuditDetails(prevCleanDefaults, appCfg.SMBCleanDefaults, restoredSections),
 		})
-		jsonOK(w, map[string]interface{}{
+		resp := map[string]interface{}{
 			"message":                "SMB global settings saved",
 			"socket_options_changed": socketOptionsChanged,
 			"restarted":              workgroupChanged || homeDatasetChanged || (socketOptionsChanged && restartNow),
-		})
+		}
+		if len(restoredSections) > 0 {
+			resp["restored_sections"] = restoredSections
+		}
+		if restoreWarning != "" {
+			resp["warning"] = restoreWarning
+		}
+		jsonOK(w, resp)
 	}
 }
 
@@ -603,4 +624,19 @@ func HandleCreateVSSSnapshot(w http.ResponseWriter, r *http.Request) {
 
 		jsonOK(w, map[string]string{"snapshot": snapName})
 	}
+}
+
+// smbConfigAuditDetails describes a global SMB settings save for the audit
+// log, naming the distro default sections when that setting changed.
+func smbConfigAuditDetails(prevClean, clean bool, restored []string) string {
+	d := "SMB global config updated"
+	switch {
+	case !prevClean && clean:
+		d += "; distro default sections removed"
+	case prevClean && !clean && len(restored) > 0:
+		d += "; distro default sections restored: [" + strings.Join(restored, "], [") + "]"
+	case prevClean && !clean:
+		d += "; distro default sections setting turned off"
+	}
+	return d
 }
