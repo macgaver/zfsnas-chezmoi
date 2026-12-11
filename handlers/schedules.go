@@ -116,10 +116,14 @@ func HandleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 			p.LastRepStatus = existing.LastRepStatus
 			p.LastRepError = existing.LastRepError
 			p.LastRepLog = existing.LastRepLog
-			p.LastRepSnap = existing.LastRepSnap
+			if p.ReplicationHost == existing.ReplicationHost && p.ReplicationDataset == existing.ReplicationDataset {
+				p.LastRepSnap = existing.LastRepSnap // a new destination has no base yet
+			}
 			p.LastLocalReplStatus = existing.LastLocalReplStatus
 			p.LastLocalReplError = existing.LastLocalReplError
-			p.LastLocalReplSnap = existing.LastLocalReplSnap
+			if p.LocalReplDataset == existing.LocalReplDataset {
+				p.LastLocalReplSnap = existing.LastLocalReplSnap
+			}
 			p.LastRepConfirm = existing.LastRepConfirm
 			p.LastLocalReplConfirm = existing.LastLocalReplConfirm
 			policies[i] = p
@@ -369,23 +373,6 @@ func execScheduledSnapshot(p *scheduler.Policy, appCfg *config.AppConfig) error 
 		Result:  audit.ResultOK,
 		Details: details,
 	})
-	if p.Retention > 0 {
-		removed, errs := system.PrunePolicySnapshots(p.Dataset, label, p.ID, p.Retention, system.PruneOptions{
-			Recursive: p.Recursive,
-			Live:      livePolicyIDs(),
-			SkipDest:  replicationDestinations(),
-		})
-		for _, e := range errs {
-			log.Printf("[scheduler] prune policy %s: %v", p.ID, e)
-		}
-		p.LastDetails += retentionSummary(removed, errs)
-		if len(errs) > 0 {
-			// The snapshot itself worked: flag the run, don't fail it.
-			p.LastStatus = "warning"
-			p.LastError = "Retention: " + errs[0].Error()
-		}
-	}
-
 	// Run local replication if configured for this policy.
 	if p.LocalReplEnabled && p.LocalReplDataset != "" {
 		var localLogBuf strings.Builder
@@ -514,7 +501,43 @@ func execScheduledSnapshot(p *scheduler.Policy, appCfg *config.AppConfig) error 
 		}
 	}
 
+	// Retention runs after the replications, and never deletes the snapshot
+	// a replication sends its next incremental from (#211): while one fails
+	// or waits for confirmation, pruning that base would leave the
+	// destination with no snapshot in common and force a full resend.
+	if p.Retention > 0 {
+		protect := policyReplicationBases(p)
+		removed, errs := system.PrunePolicySnapshots(p.Dataset, label, p.ID, p.Retention, system.PruneOptions{
+			Recursive: p.Recursive,
+			Live:      livePolicyIDs(),
+			SkipDest:  replicationDestinations(),
+			Protect:   protect,
+		})
+		for _, e := range errs {
+			log.Printf("[scheduler] prune policy %s: %v", p.ID, e)
+		}
+		p.LastDetails += retentionSummary(removed, errs)
+		if len(errs) > 0 {
+			// The snapshot itself worked: flag the run, don't fail it.
+			p.LastStatus = "warning"
+			p.LastError = "Retention: " + errs[0].Error()
+		}
+	}
+
 	return nil
+}
+
+// policyReplicationBases: the snapshot each of the policy's replications
+// last sent successfully, i.e. the base of its next incremental.
+func policyReplicationBases(p *scheduler.Policy) map[string]bool {
+	keep := map[string]bool{}
+	if p.LocalReplEnabled && p.LocalReplDataset != "" && p.LastLocalReplSnap != "" {
+		keep[p.LastLocalReplSnap] = true
+	}
+	if p.ReplicationEnabled && p.ReplicationHost != "" && p.ReplicationDataset != "" && p.LastRepSnap != "" {
+		keep[p.LastRepSnap] = true
+	}
+	return keep
 }
 
 // replConfirmOf: what the user must confirm when a replication stopped

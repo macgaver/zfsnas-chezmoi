@@ -195,7 +195,7 @@ func parsePolicySnaps(out string) []policySnap {
 //     policy, see orphanCandidates), counted with the policy's own.
 //
 // A snapshot tagged by another live policy is never touched, even with the same label.
-func policyPrunePlan(snaps []policySnap, dataset, label, policyID string, keep int, adopt map[string]bool) []string {
+func policyPrunePlan(snaps []policySnap, dataset, label, policyID string, keep int, adopt, protect map[string]bool) []string {
 	if keep < 1 {
 		return nil
 	}
@@ -223,7 +223,11 @@ func policyPrunePlan(snaps []policySnap, dataset, label, policyID string, keep i
 			continue
 		}
 		sort.SliceStable(list, func(i, j int) bool { return list[i].Creation < list[j].Creation })
+		// The newest `keep` stay; a protected one is kept on top of them.
 		for _, s := range list[:len(list)-keep] {
+			if protect[s.SnapName] {
+				continue
+			}
 			drop = append(drop, s.Name)
 		}
 	}
@@ -285,6 +289,11 @@ type PruneOptions struct {
 	Recursive bool
 	Live      map[string]bool // ids of the policies that exist; nil = adopt nothing
 	SkipDest  map[string]bool // replication destinations (see PolicyTree)
+	// Protect lists snapshot names (the part after "@") retention must keep
+	// whatever their age: the base the policy's replications send their next
+	// incremental from. Pruning it while a replication is failing or waiting
+	// for confirmation leaves the destination with nothing in common (#211).
+	Protect map[string]bool
 }
 
 // PrunePolicySnapshots applies a policy's retention to its dataset and to
@@ -318,7 +327,7 @@ func PrunePolicySnapshots(dataset, label, policyID string, keep int, opt PruneOp
 	}
 	var errs []error
 	n := 0
-	for _, name := range policyPrunePlan(snaps, dataset, label, policyID, keep, adopt) {
+	for _, name := range policyPrunePlan(snaps, dataset, label, policyID, keep, adopt, opt.Protect) {
 		if err := DestroySnapshot(name); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 			continue

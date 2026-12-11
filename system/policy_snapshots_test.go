@@ -76,7 +76,7 @@ func TestPolicyPrunePlan(t *testing.T) {
 		// child that only has 2 of ours: nothing to drop
 		"tank/a/d@auto-4\t4\tP1\n" +
 		"tank/a/d@auto-5\t5\tP1\n"
-	got := policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 3, nil)
+	got := policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 3, nil, nil)
 	sort.Strings(got)
 	want := []string{"tank/a/b@auto-2", "tank/a@auto-1", "tank/a@auto-2"}
 	sort.Strings(want)
@@ -88,7 +88,7 @@ func TestPolicyPrunePlan(t *testing.T) {
 func TestPolicyPrunePlanLabelPrefixIsExact(t *testing.T) {
 	// label "auto" must not claim "autumn-…" snapshots
 	out := "tank/a@autumn-1\t1\t-\ntank/a@auto-1\t2\t-\ntank/a@auto-2\t3\t-\n"
-	got := policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 1, nil)
+	got := policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 1, nil, nil)
 	if !reflect.DeepEqual(got, []string{"tank/a@auto-1"}) {
 		t.Fatalf("got %v", got)
 	}
@@ -160,14 +160,14 @@ func TestPolicyPrunePlanAdoptsOrphans(t *testing.T) {
 		"tank/a/b@auto-1\t1\tOLD\n" +
 		"tank/a/b@auto-4\t4\tP1\n"
 	adopt := map[string]bool{"tank/a@auto-1": true, "tank/a@auto-2": true, "tank/a/b@auto-1": true}
-	got := policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 1, adopt)
+	got := policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 1, adopt, nil)
 	sort.Strings(got)
 	want := []string{"tank/a/b@auto-1", "tank/a@auto-1", "tank/a@auto-2", "tank/a@auto-3"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("prune %v, want %v", got, want)
 	}
 	// Without adoption the old-id snapshots stay (the #189 symptom).
-	got = policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 1, nil)
+	got = policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 1, nil, nil)
 	if !reflect.DeepEqual(got, []string{"tank/a@auto-3"}) {
 		t.Fatalf("no-adopt prune %v", got)
 	}
@@ -193,5 +193,21 @@ func TestClassifyTreeSkipsMemOverflowVolume(t *testing.T) {
 		if (d.Skip != "") != want {
 			t.Errorf("%s: skip=%q, want skipped=%v", d.Name, d.Skip, want)
 		}
+	}
+}
+
+// #211: the base a replication needs survives retention, on top of `keep`.
+func TestPolicyPrunePlanKeepsReplicationBase(t *testing.T) {
+	out := "tank/a@auto-1\t1\tP1\ntank/a@auto-2\t2\tP1\ntank/a@auto-3\t3\tP1\ntank/a@auto-4\t4\tP1\n" +
+		"tank/a/b@auto-2\t2\tP1\ntank/a/b@auto-3\t3\tP1\ntank/a/b@auto-4\t4\tP1\n"
+	got := policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 2, nil, map[string]bool{"auto-2": true})
+	sort.Strings(got)
+	if want := []string{"tank/a@auto-1"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("prune %v, want %v (auto-2 is the replication base, here and in the child)", got, want)
+	}
+	// Without protection the base goes, which is the #211 failure.
+	got = policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 2, nil, nil)
+	if len(got) != 3 {
+		t.Fatalf("unprotected prune %v", got)
 	}
 }
