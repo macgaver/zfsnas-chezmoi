@@ -229,7 +229,9 @@
     }
     if (svc === 'vpndetection') {
       const relay = v.is_relay ? (v.relay && v.relay.provider_name) || 'Yes' : '';
-      return `<div class="fw-hc-kv">${row('VPN', v.is_vpn ? 'Yes' : 'No')}${row('Tor', v.is_tor ? 'Yes' : 'No')}${row('Relay', E(relay))}${row('Network', E((v.asn && v.asn.type) || ''))}</div>${link('https://vpndetection.io/' + ip, 'Open in VPNDetection')}`;
+      // an answer without is_vpn is not a "No": a free account key answers it
+      const vpn = v.is_vpn === undefined ? `Unknown${isAdmin() ? ` <a href="#" class="fw-hc-link" data-key="vpndetection">add a free key</a>` : ''}` : v.is_vpn ? 'Yes' : 'No';
+      return `<div class="fw-hc-kv">${row('VPN', vpn)}${row('Tor', v.is_tor ? 'Yes' : 'No')}${row('Relay', E(relay))}${row('Network', E((v.asn && v.asn.type) || ''))}</div>${link('https://vpndetection.io/' + ip, 'Open in VPNDetection')}`;
     }
     const sc = +v.abuseConfidenceScore || 0, col = sc >= 50 ? 'var(--fw-blk)' : sc >= 15 ? '#ff9f0a' : '#30d158';
     return `<div class="fw-hc-score"><div><i style="width:${Math.max(2, sc)}%;background:${col}"></i></div><b style="color:${col}">${sc}%</b><small>abuse confidence</small></div>
@@ -264,19 +266,24 @@
       ${section('shield', 'Blocklists', lists, newest ? 'updated ' + ago(newest) : '')}
       <section class="fw-hc-s"><h4>${icon('globe', 13)}<span>Ask online</span><small>sends this address to the service</small></h4><div class="fw-hc-svcs">${btns}</div>${results}</section>`;
   }
-  function keyDialog(after) {
+  const KEYS = {
+    abuseipdb: ['AbuseIPDB', 'abuseipdb_key', 'AbuseIPDB is free for 1,000 checks a day with an account: <a href="https://www.abuseipdb.com/register" target="_blank" rel="noopener noreferrer">sign up</a>, then create a key under <a href="https://www.abuseipdb.com/account/api" target="_blank" rel="noopener noreferrer">API</a>.'],
+    vpndetection: ['VPNDetection', 'vpndetection_key', 'VPNDetection answers the VPN flag with a free account\'s key: <a href="https://app.vpndetection.io/auth/signup" target="_blank" rel="noopener noreferrer">sign up</a>, then copy the key it shows.'],
+  };
+  function keyDialog(svc, after) {
     if (typeof window.sdnModal !== 'function') return;
+    const [name, field, help] = KEYS[svc];
     const box = document.createElement('div');
-    box.innerHTML = `<p style="margin-top:0">AbuseIPDB is free for 1,000 checks a day with an account: <a href="https://www.abuseipdb.com/register" target="_blank" rel="noopener noreferrer">sign up</a>, then create a key under <a href="https://www.abuseipdb.com/account/api" target="_blank" rel="noopener noreferrer">API</a>.</p>
-      <div class="fw-field"><label>API key</label><input type="password" id="fwk-abuse" autocomplete="new-password" placeholder="The key AbuseIPDB shows"></div>
+    box.innerHTML = `<p style="margin-top:0">${help}</p>
+      <div class="fw-field"><label>API key</label><input type="password" id="fwk-abuse" autocomplete="new-password" placeholder="The key ${name} shows"></div>
       <div id="fwk-res" style="min-height:18px;margin-top:8px;font-size:12.5px;color:var(--fw-blk)"></div>`;
-    const m = window.sdnModal({ title: 'AbuseIPDB key', body: box, buttons: [
+    const m = window.sdnModal({ title: `${name} key`, body: box, buttons: [
       { label: 'Cancel' },
       { label: 'Save', cls: 'btn-primary', onClick: async (close, b) => {
         const k = box.querySelector('#fwk-abuse').value.trim();
         if (!k) { box.querySelector('#fwk-res').textContent = 'Paste the key first'; return; }
         b.disabled = true;
-        const r = await fetch('/api/sdn/ipinfo/keys', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ abuseipdb_key: k }) }).catch(() => null);
+        const r = await fetch('/api/sdn/ipinfo/keys', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [field]: k }) }).catch(() => null);
         b.disabled = false;
         if (!r || !r.ok) { box.querySelector('#fwk-res').textContent = 'Not saved'; return; }
         close(); after();
@@ -293,7 +300,7 @@
     if (!c) return;
     c.ext = c.ext || {};
     if (!c.data.services[svc]) {
-      if (isAdmin()) keyDialog(() => { c.data.services[svc] = true; askExt(ip, svc); });
+      if (isAdmin()) keyDialog(svc, () => { c.data.services[svc] = true; askExt(ip, svc); });
       return;
     }
     if (c.ext[svc] && !c.ext[svc].error) { delete c.ext[svc]; redrawPub(ip); return; } // a second click folds it
@@ -370,6 +377,13 @@
       card.addEventListener('mouseenter', () => clearTimeout(hideT));
       card.addEventListener('mouseleave', () => { if (!touchMode && !pinned) hideT = setTimeout(close, 220); });
       card.addEventListener('click', e => {
+        const kx = e.target.closest('[data-key]');
+        if (kx) {
+          e.preventDefault(); pinned = true; clearTimeout(hideT);
+          const ip = openIP, svc = kx.dataset.key;
+          keyDialog(svc, () => { const c = cache['pub:' + ip]; if (c && c.ext) delete c.ext[svc]; askExt(ip, svc); });
+          return;
+        }
         const x = e.target.closest('[data-ext]');
         if (x) { pinned = true; clearTimeout(hideT); askExt(openIP, x.dataset.ext); return; }
         const g = e.target.closest('[data-hc-go]');

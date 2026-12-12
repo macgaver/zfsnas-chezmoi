@@ -12,7 +12,7 @@ package system
 //   - GreyNoise Community: Internet-wide scanner or not, benign or malicious
 //   - Shodan InternetDB: its open ports, host names, tags, known CVEs
 //   - AbuseIPDB: abuse reports and confidence score (free account key)
-//   - VPNDetection: a VPN, Tor or relay exit, or not (no key)
+//   - VPNDetection: a VPN, Tor or relay exit, or not (optional free account key)
 
 import (
 	"bufio"
@@ -514,8 +514,9 @@ func SDNIPInfoFor(a netip.Addr) SDNIPInfo {
 
 // SDNIPIntelKeys are the optional service keys (config/sdn/ipintel.json, 0600).
 type SDNIPIntelKeys struct {
-	AbuseIPDB string `json:"abuseipdb_key,omitempty"`
-	GreyNoise string `json:"greynoise_key,omitempty"`
+	AbuseIPDB    string `json:"abuseipdb_key,omitempty"`
+	GreyNoise    string `json:"greynoise_key,omitempty"`
+	VPNDetection string `json:"vpndetection_key,omitempty"`
 }
 
 func sdnIPIntelKeysPath() string {
@@ -590,6 +591,10 @@ func SDNIPExternal(service string, a netip.Addr, keys SDNIPIntelKeys) (map[strin
 		if keys.GreyNoise != "" {
 			req.Header.Set("key", keys.GreyNoise)
 		}
+	case "vpndetection":
+		if keys.VPNDetection != "" {
+			req.Header.Set("X-Api-Key", keys.VPNDetection)
+		}
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -614,6 +619,9 @@ func SDNIPExternal(service string, a netip.Addr, keys SDNIPIntelKeys) (map[strin
 			v = d
 		}
 		v["found"] = true
+	}
+	if service == "vpndetection" && v["found"] == true && v["is_vpn"] == nil {
+		return v, nil // no VPN flag without a key: not kept, so a key added later answers it
 	}
 	sdnIntelMu.Lock()
 	sdnIntelPrune(sdnExtCache, 6*time.Hour, now)
