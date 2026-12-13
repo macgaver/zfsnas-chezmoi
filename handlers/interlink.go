@@ -78,6 +78,68 @@ func setStatus(id string, s serverStatus) {
 	statusCache[id] = s
 }
 
+// lastKnownStatus returns the most recent status recorded for a peer, however
+// old. The /fast endpoint serves it instead of "unknown": a peer seen online
+// with Incus a few minutes ago almost always still is, while answering
+// "offline, no Incus" whenever the 30 s cache had lapsed (and always right
+// after a restart) hid every Incus-dependent action — Push InterLink vanished
+// from the VM menu for minutes after each deploy.
+func lastKnownStatus(id string) (serverStatus, bool) {
+	statusCacheMu.Lock()
+	defer statusCacheMu.Unlock()
+	s, ok := statusCache[id]
+	return s, ok
+}
+
+var (
+	statusRefreshMu       sync.Mutex
+	statusRefreshInFlight = map[string]bool{}
+)
+
+// refreshPeerStatus pings one peer and records its status. Concurrent calls
+// for the same peer collapse into one.
+func refreshPeerStatus(ls config.LinkedServer) {
+	statusRefreshMu.Lock()
+	if statusRefreshInFlight[ls.ID] {
+		statusRefreshMu.Unlock()
+		return
+	}
+	statusRefreshInFlight[ls.ID] = true
+	statusRefreshMu.Unlock()
+	defer func() {
+		statusRefreshMu.Lock()
+		delete(statusRefreshInFlight, ls.ID)
+		statusRefreshMu.Unlock()
+	}()
+	h, v, err := system.PingServer(ls.URL, ls.TLSFingerprint)
+	online := err == nil && h != ""
+	lxd := online && system.RemotePingHasLXD(ls.URL, ls.TLSFingerprint)
+	setStatus(ls.ID, serverStatus{Online: online, RemoteVersion: v, LXDEnabled: lxd, FetchedAt: time.Now(), Hostname: h})
+}
+
+// interlinkStatusRefreshInterval keeps the last-known peer status reasonably
+// current between "Manage InterLink" opens: one ping + one /ping read per
+// peer, so cheap even with several peers.
+const interlinkStatusRefreshInterval = 2 * time.Minute
+
+// StartInterlinkStatusWarmup fills the peer status cache shortly after start
+// (so the first page load after a deploy already knows which peers run Incus)
+// and keeps it fresh in the background.
+func StartInterlinkStatusWarmup(appCfg *config.AppConfig) {
+	go func() {
+		time.Sleep(3 * time.Second)
+		for {
+			interlinkMu.Lock()
+			peers := append([]config.LinkedServer{}, appCfg.InterLink...)
+			interlinkMu.Unlock()
+			for _, ls := range peers {
+				go refreshPeerStatus(ls)
+			}
+			time.Sleep(interlinkStatusRefreshInterval)
+		}
+	}()
+}
+
 // ─── inbound endpoints ───────────────────────────────────────────────────────
 
 // HandleInterlinkPing handles GET /api/interlink/ping — no auth required.
@@ -485,7 +547,12 @@ func HandleInterlinkListFast(appCfg *config.AppConfig) http.HandlerFunc {
 		}
 		out := make([]serverOut, 0, len(appCfg.InterLink))
 		for _, ls := range appCfg.InterLink {
-			s, _ := cachedStatus(ls.ID)
+			// Last known status (no TTL); a stale or missing one is refreshed
+			// in the background so the next call is current.
+			s, ok := lastKnownStatus(ls.ID)
+			if !ok || time.Since(s.FetchedAt) > statusCacheTTL {
+				go refreshPeerStatus(ls)
+			}
 			// Prefer the cache's live hostname over the stored config
 			// value (v6.5.43). The stored value is frozen at link time
 			// and goes stale when a peer is renamed; the cache holds

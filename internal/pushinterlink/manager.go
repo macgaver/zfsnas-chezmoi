@@ -221,3 +221,16 @@ func (m *Manager) prune() {
 		delete(m.jobs, f.id)
 	}
 }
+
+// Get returns a copy of one job.
+func (m *Manager) Get(id string) (Job, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	j, ok := m.jobs[id]
+	if !ok {
+		return Job{}, false
+	}
+	cp := *j
+	cp.cancel = nil
+	return cp, true
+}

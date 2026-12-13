@@ -423,6 +423,7 @@ func main() {
 
 	// ===== InterLink peer connectivity watcher (5-min ping + down/up alerts) =====
 	handlers.StartInterlinkWatcher(appCfg)
+	handlers.StartInterlinkStatusWarmup(appCfg)
 	handlers.StartInstanceDiskWatcher()
 
 	// ===== Auto-load encryption keys for encrypted pools =====

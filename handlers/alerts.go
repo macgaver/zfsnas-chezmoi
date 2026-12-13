@@ -435,6 +435,8 @@ func runHealthCheck(
 				}()
 			}
 		}
+		// --- Pool usage + dataset quota thresholds ---
+		checkStorageUsageAlerts(cfg, pools)
 	}
 
 	// --- Disk SMART + wearout ---

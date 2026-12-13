@@ -101,6 +101,10 @@ func deriveLiveAlerts(appCfg *config.AppConfig) []LiveAlert {
 		})
 	}
 
+	// --- Pool usage above 85% (red) / dataset above 85% of its quota (yellow) ---
+	// Always shown, whatever the notification settings.
+	alerts = append(alerts, storageUsageLiveAlerts(pools, listPoolDatasets(pools), hostname)...)
+
 	// --- SMB service down (only when shares exist) ---
 	if shares, _ := system.ListSMBShares(appCfg.ConfigDir); len(shares) > 0 {
 		if system.SambaStatus() == "inactive" {

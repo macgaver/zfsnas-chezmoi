@@ -14,6 +14,7 @@ import (
 func TestAnyTargetWantsCoversAllKeys(t *testing.T) {
 	keys := []EventKey{
 		EventPoolDegraded, EventPoolDataErrors, EventSmartError, EventWearoutExceeded,
+		EventPoolUsage, EventDatasetQuota,
 		EventFailedLogin, EventSecurityUpdates, EventScrubErrors,
 		EventSnapshotFailure, EventReplicationFailure, EventUserCreated,
 		EventShareCreated, EventPoolActions, EventVMStartFailure,
@@ -28,6 +29,7 @@ func TestAnyTargetWantsCoversAllKeys(t *testing.T) {
 	}
 	all := EventConfig{
 		PoolDegraded: true, PoolDataErrors: true, SmartError: true, WearoutExceeded: true,
+		PoolUsage: true, DatasetQuota: true,
 		FailedLoginAlert: true, SecurityUpdates: true, ScrubErrors: true,
 		SnapshotFailure: true, ReplicationFailure: true, UserCreatedDeleted: true,
 		ShareCreatedDeleted: true, PoolActions: true, VMStartFailure: true,

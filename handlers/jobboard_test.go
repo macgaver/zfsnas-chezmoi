@@ -61,6 +61,7 @@ func TestExpectedJobProvidersAreRegistered(t *testing.T) {
 	want := []string{
 		"filebrowser-transfer", "extstorage-rsync",
 		"lxd-backup", "lxd-restore", "lxd-disk-move", "pool-create",
+		"push-interlink",
 	}
 	have := map[string]bool{}
 	for _, n := range system.JobProviderNames() {

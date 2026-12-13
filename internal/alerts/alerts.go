@@ -33,6 +33,8 @@ const (
 	EventPoolDataErrors       EventKey = "pool_data_errors"
 	EventSmartError           EventKey = "smart_error"
 	EventWearoutExceeded      EventKey = "wearout_exceeded"
+	EventPoolUsage            EventKey = "pool_usage"
+	EventDatasetQuota         EventKey = "dataset_quota"
 	EventFailedLogin          EventKey = "failed_login_alert"
 	EventSecurityUpdates      EventKey = "security_updates"
 	EventScrubErrors          EventKey = "scrub_errors"
@@ -86,6 +88,10 @@ func matchesEvent(key EventKey, ev EventConfig) bool {
 		return ev.SmartError
 	case EventWearoutExceeded:
 		return ev.WearoutExceeded
+	case EventPoolUsage:
+		return ev.PoolUsage
+	case EventDatasetQuota:
+		return ev.DatasetQuota
 	case EventFailedLogin:
 		return ev.FailedLoginAlert
 	case EventSecurityUpdates:
@@ -183,22 +189,27 @@ type SMTPConfig struct {
 
 // EventConfig holds per-event subscription flags and thresholds.
 type EventConfig struct {
-	PoolDegraded         bool `json:"pool_degraded"`
-	PoolDataErrors       bool `json:"pool_data_errors"`
-	SmartError           bool `json:"smart_error"`
-	WearoutExceeded      bool `json:"wearout_exceeded"`
-	WearoutThresholdPct  int  `json:"wearout_threshold_pct"`
-	FailedLoginAlert     bool `json:"failed_login_alert"`
-	FailedLoginThreshold int  `json:"failed_login_threshold"`
-	SecurityUpdates      bool `json:"security_updates"`
-	ScrubErrors          bool `json:"scrub_errors"`
-	SnapshotFailure      bool `json:"snapshot_failure"`
-	ReplicationFailure   bool `json:"replication_failure"`
-	UserCreatedDeleted   bool `json:"user_created_deleted"`
-	ShareCreatedDeleted  bool `json:"share_created_deleted"`
-	PoolActions          bool `json:"pool_actions"`
-	InterlinkUnreachable bool `json:"interlink_unreachable"`
-	UPSPowerChanged      bool `json:"ups_power_changed"`
+	PoolDegraded        bool `json:"pool_degraded"`
+	PoolDataErrors      bool `json:"pool_data_errors"`
+	SmartError          bool `json:"smart_error"`
+	WearoutExceeded     bool `json:"wearout_exceeded"`
+	WearoutThresholdPct int  `json:"wearout_threshold_pct"`
+	// Space alerts: a pool's used share, and a dataset's use of its quota.
+	PoolUsage                bool `json:"pool_usage"`
+	PoolUsageThresholdPct    int  `json:"pool_usage_threshold_pct"`
+	DatasetQuota             bool `json:"dataset_quota"`
+	DatasetQuotaThresholdPct int  `json:"dataset_quota_threshold_pct"`
+	FailedLoginAlert         bool `json:"failed_login_alert"`
+	FailedLoginThreshold     int  `json:"failed_login_threshold"`
+	SecurityUpdates          bool `json:"security_updates"`
+	ScrubErrors              bool `json:"scrub_errors"`
+	SnapshotFailure          bool `json:"snapshot_failure"`
+	ReplicationFailure       bool `json:"replication_failure"`
+	UserCreatedDeleted       bool `json:"user_created_deleted"`
+	ShareCreatedDeleted      bool `json:"share_created_deleted"`
+	PoolActions              bool `json:"pool_actions"`
+	InterlinkUnreachable     bool `json:"interlink_unreachable"`
+	UPSPowerChanged          bool `json:"ups_power_changed"`
 
 	// Network events (shown only when the Firewall or the Web Proxy is on).
 	FwGatewayDown    bool `json:"fw_gateway_down"`
@@ -331,16 +342,20 @@ func Init(dir string) {
 
 func defaultEventConfig() EventConfig {
 	return EventConfig{
-		PoolDegraded:         true,
-		SmartError:           true,
-		WearoutExceeded:      true,
-		WearoutThresholdPct:  80,
-		FailedLoginAlert:     true,
-		FailedLoginThreshold: 5,
-		ScrubErrors:          true,
-		SnapshotFailure:      true,
-		ReplicationFailure:   true,
-		InterlinkUnreachable: true,
+		PoolDegraded:             true,
+		SmartError:               true,
+		WearoutExceeded:          true,
+		WearoutThresholdPct:      80,
+		PoolUsage:                true,
+		PoolUsageThresholdPct:    80,
+		DatasetQuota:             true,
+		DatasetQuotaThresholdPct: 80,
+		FailedLoginAlert:         true,
+		FailedLoginThreshold:     5,
+		ScrubErrors:              true,
+		SnapshotFailure:          true,
+		ReplicationFailure:       true,
+		InterlinkUnreachable:     true,
 		// Network events: everything except medium/low IDS alerts.
 		FwGatewayDown:    true,
 		FwGatewayUp:      true,
@@ -569,6 +584,41 @@ func MinWearoutThreshold(cfg *AlertConfig) (enabled bool, pct int) {
 		}
 	}
 	return
+}
+
+// minPctThreshold returns the lowest threshold among enabled targets that
+// subscribe to an event (def when a target's value is unset or out of range).
+func minPctThreshold(cfg *AlertConfig, on func(EventConfig) (bool, int), def int) (enabled bool, pct int) {
+	for _, ev := range allEnabledEvents(cfg) {
+		sub, p := on(ev)
+		if !sub {
+			continue
+		}
+		if p <= 0 || p > 100 {
+			p = def
+		}
+		if !enabled || p < pct {
+			pct = p
+		}
+		enabled = true
+	}
+	return
+}
+
+// MinPoolUsageThreshold returns the lowest pool-usage threshold across
+// enabled targets with pool_usage on (80 when unset).
+func MinPoolUsageThreshold(cfg *AlertConfig) (enabled bool, pct int) {
+	return minPctThreshold(cfg, func(ev EventConfig) (bool, int) {
+		return ev.PoolUsage, ev.PoolUsageThresholdPct
+	}, 80)
+}
+
+// MinDatasetQuotaThreshold returns the lowest dataset-quota threshold across
+// enabled targets with dataset_quota on (80 when unset).
+func MinDatasetQuotaThreshold(cfg *AlertConfig) (enabled bool, pct int) {
+	return minPctThreshold(cfg, func(ev EventConfig) (bool, int) {
+		return ev.DatasetQuota, ev.DatasetQuotaThresholdPct
+	}, 80)
 }
 
 // MinVMDiskFullThreshold returns the lowest VM/container disk-usage

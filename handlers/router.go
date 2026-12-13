@@ -1027,6 +1027,8 @@ func NewRouter(staticFS fs.FS, readFile func(string) ([]byte, error), appCfg *co
 		RequireAuth(RequirePermission("manage_interlink")(http.HandlerFunc(HandlePushInterlinkStartDataset(appCfg))))).Methods("POST").Methods("POST")
 	r.Handle("/api/push-interlink/jobs",
 		RequireAuth(http.HandlerFunc(HandlePushInterlinkJobs))).Methods("GET")
+	r.Handle("/api/push-interlink/jobs/{id}/progress",
+		RequireAuth(http.HandlerFunc(HandlePushInterlinkJobProgress))).Methods("GET")
 	r.Handle("/api/push-interlink/cancel/{id}",
 		RequireAuth(RequirePermission("manage_interlink")(http.HandlerFunc(HandlePushInterlinkCancel)))).Methods("POST")
 

@@ -510,11 +510,12 @@ func HandleMe(w http.ResponseWriter, r *http.Request) {
 	}
 	// Include relay state so the browser can restore the relay banner on page refresh.
 	var relayActive bool
-	var relayHostname string
+	var relayHostname, relayServerID string
 	if cookie, cookieErr := r.Cookie("zfsnas_session"); cookieErr == nil {
 		if rs := session.GetRelay(cookie.Value); rs != nil {
 			relayActive = true
 			relayHostname = rs.Hostname
+			relayServerID = rs.ServerID
 		}
 	}
 
@@ -527,6 +528,10 @@ func HandleMe(w http.ResponseWriter, r *http.Request) {
 		"standard_perms": standardPerms,
 		"relay_active":   relayActive,
 		"relay_hostname": relayHostname,
+		// The linked-server id the session relays to: background-job pollers
+		// pin themselves to it (/interlink-relay/<id>/...) so a task keeps
+		// reporting after the user switches to another server.
+		"relay_server_id": relayServerID,
 	})
 }
 

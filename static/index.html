@@ -5398,9 +5398,9 @@
             <div id="ci-term-menu" class="hidden" style="position:absolute;right:0;top:110%;background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.3);min-width:170px;z-index:200;overflow:hidden;">
               <button id="ci-vga-btn" onclick="ciVGAConsole()" style="display:block;width:100%;text-align:left;padding:9px 16px;background:none;border:none;cursor:pointer;font-size:13px;color:var(--text-1);">VGA Console</button>
               <hr id="ci-vga-sep" class="menu-sep">
-              <button onclick="ciTerminalBottom()" style="display:block;width:100%;text-align:left;padding:9px 16px;background:none;border:none;cursor:pointer;font-size:13px;color:var(--text-1);">Virtualization(Incus) Bottom Terminal</button>
-              <button onclick="ciTerminalNewTab()" style="display:block;width:100%;text-align:left;padding:9px 16px;background:none;border:none;cursor:pointer;font-size:13px;color:var(--text-1);">Virtualization(Incus) Tab Terminal</button>
-              <button onclick="ciTerminalNewWindow()" style="display:block;width:100%;text-align:left;padding:9px 16px;background:none;border:none;cursor:pointer;font-size:13px;color:var(--text-1);">Virtualization(Incus) Window Terminal</button>
+              <button onclick="ciTerminalBottom()" style="display:block;width:100%;text-align:left;padding:9px 16px;background:none;border:none;cursor:pointer;font-size:13px;color:var(--text-1);">Incus Bottom Terminal</button>
+              <button onclick="ciTerminalNewTab()" style="display:block;width:100%;text-align:left;padding:9px 16px;background:none;border:none;cursor:pointer;font-size:13px;color:var(--text-1);">Incus Tab Terminal</button>
+              <button onclick="ciTerminalNewWindow()" style="display:block;width:100%;text-align:left;padding:9px 16px;background:none;border:none;cursor:pointer;font-size:13px;color:var(--text-1);">Incus Window Terminal</button>
               <hr class="menu-sep">
               <label onclick="event.stopPropagation()" style="display:flex;align-items:center;gap:8px;padding:7px 12px 9px 16px;font-size:12px;color:var(--text-3);cursor:default;" title="Account the Virtualization(Incus) terminals log in as, remembered for this instance">
                 User
@@ -13752,7 +13752,7 @@ let _upsPerfCostCents = null;   // electricity cost (¢/kWh) for $/yr in UPS too
     }
     // Restore relay banner if the session was already in relay mode before the page loaded.
     if (currentUser.relay_active) {
-      _applyRelayState(true, currentUser.relay_hostname || '');
+      _applyRelayState(true, currentUser.relay_hostname || '', currentUser.relay_server_id || '');
     }
     // Restore theme from server-side user preferences (overrides localStorage default).
     // Always re-apply after user loads so auto-theme can use theme_night/theme_day prefs.
@@ -13873,6 +13873,7 @@ let _upsPerfCostCents = null;   // electricity cost (¢/kWh) for $/yr in UPS too
   // Refresh pool bar every 60s.
   setInterval(refreshPoolBar, 60000);
   setInterval(updateServiceNavDots, 60000);
+  setInterval(updateDatasetNavDot, 300000); // dataset-quota live alert
   setInterval(updateDatasetNavDot, 60000);
   setInterval(updateDiskNavDot, 300000); // refresh disk dot every 5 min
   setInterval(refreshSnapshotNavDot, 60000);
@@ -15578,16 +15579,17 @@ function startActivityBarRefresh() {
 // install/uninstall may still be running (aptInstallMu held). Poll the status
 // endpoint until the lock is released, showing a spinner in the activity bar.
 async function _pollServerOpStatus() {
+  const origin = _jobOrigin();
   try {
-    const r = await fetch('/api/prereqs/op-status');
+    const r = await _jobFetch('/api/prereqs/op-status', origin);
     if (!r.ok) return;
     const d = await r.json();
     if (!d.running) return;
     const jobId = 'server-op-running';
-    addActiveJob(jobId, 'Package operation in progress…');
+    addActiveJob(jobId, 'Package operation in progress…', { origin });
     const iv = setInterval(async () => {
       try {
-        const r2 = await fetch('/api/prereqs/op-status');
+        const r2 = await _jobFetch('/api/prereqs/op-status', origin);
         if (!r2.ok) return;
         const d2 = await r2.json();
         if (!d2.running) {
@@ -15722,8 +15724,9 @@ function renderActivityBar(entries) {
       //      immediately, regardless of whether the server cancel
       //      succeeded. Optimistic but correct: the user clicked <svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>,
       //      they expect the row gone.
+      void cancelFn; // resolved inside _abCancelJob
       const cancelBtn = j.cancelJobId
-        ? `<button onclick="event.stopPropagation();${cancelFn}('${esc(j.cancelJobId)}');removeActiveJob('${esc(id)}');" title="Cancel" style="flex-shrink:0;padding:1px 6px;background:none;border:1px solid var(--border);border-radius:3px;cursor:pointer;color:var(--text-3);font-size:11px;line-height:1.5;"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>`
+        ? `<button onclick="event.stopPropagation();_abCancelJob('${esc(id)}');" title="Cancel" style="flex-shrink:0;padding:1px 6px;background:none;border:1px solid var(--border);border-radius:3px;cursor:pointer;color:var(--text-3);font-size:11px;line-height:1.5;"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>`
         : '';
       const progressBar = pct != null
         ? `<div style="width:100%;height:3px;background:var(--border);border-radius:2px;margin-top:4px;"><div style="height:100%;border-radius:2px;background:var(--accent-2);transition:width .5s ease;width:${pct.toFixed(1)}%"></div></div>`
@@ -15736,6 +15739,9 @@ function renderActivityBar(entries) {
           ${j.pending
             ? `<span style="font-size:13px;line-height:1;flex-shrink:0;"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg></span>`
             : `<span class="spinner" style="width:12px;height:12px;border-width:2px;flex-shrink:0;"></span>`}
+          ${(j.origin !== undefined && j.origin !== null && j.origin !== _jobOrigin() && j.originHost)
+            ? `<span class="ab-host" title="Server running this task" style="display:inline-block;background:var(--surface2);color:var(--text-2);font-size:10px;font-family:'SF Mono',monospace;border-radius:3px;padding:0 5px;flex-shrink:0;">${esc(j.originHost)}</span>`
+            : ''}
           <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(j.label)}</span>
           <span class="text-3" style="flex-shrink:0;font-size:11px;">${timeStr}</span>
           ${cancelBtn}
@@ -15861,8 +15867,60 @@ function _auditEventMeta(e) {
   }
 }
 
+// ── Background jobs follow the server they run on ─────────────────────────
+// A long task (push, backup, VM create, ISO download, import…) runs on ONE
+// server, while the browser may switch InterLink servers meanwhile. Each
+// activity-bar job records where it runs when it starts — '' for the home
+// server, else the home server's linked-server id — and its poller always
+// asks THAT server (home: X-ZNAS-No-Relay, peer: /interlink-relay/<id>/…),
+// whatever server is being viewed. So a switch never loses a running task,
+// switching back shows it with live progress, and a timed action (the
+// Shutdown-or-Kill force stop) can never land on a same-named instance of
+// the server viewed now. null = unknown (relaying with no id known): the
+// request simply follows the current relay, as before.
+function _jobOrigin() {
+  try { return _relayActive ? (_relayServerID || null) : ''; } catch (_) { return null; }
+}
+function _homeHostname() {
+  try {
+    if (_relayActive) return localStorage.getItem('znas_local_hostname') || '';
+  } catch (_) {}
+  return window._serverHostname || '';
+}
+function _jobOriginHost(origin) {
+  if (origin === undefined) origin = _jobOrigin();
+  if (origin === '') return _homeHostname();
+  try { return _relayHostname || ''; } catch (_) { return ''; }
+}
+// Origin recorded for an activity-bar job (falls back to the current one).
+function _jobOriginOf(key) {
+  const j = activeJobs[key];
+  return (j && j.origin !== undefined) ? j.origin : _jobOrigin();
+}
+// True when the job runs on the server on screen now (so its result may
+// repaint the current page).
+function _jobIsViewed(origin) { return origin === null || origin === undefined || origin === _jobOrigin(); }
+function _jobURL(url, origin) {
+  return origin ? '/interlink-relay/' + encodeURIComponent(origin) + url : url;
+}
+function _jobFetch(url, origin, init) {
+  init = Object.assign({ credentials: 'same-origin' }, init || {});
+  if (origin === '') init.headers = Object.assign({}, init.headers || {}, { 'X-ZNAS-No-Relay': '1' });
+  return fetch(_jobURL(url, origin), init);
+}
+// Cancel button of an activity-bar row: the type's cancel function gets the
+// job's origin so the request reaches the server running it.
+function _abCancelJob(id) {
+  const j = activeJobs[id];
+  if (!j) return;
+  const fn = window[j.cancelFnName || 'cancelPushInterlinkJob'];
+  if (typeof fn === 'function' && j.cancelJobId) { try { fn(j.cancelJobId, j.origin); } catch (_) {} }
+  removeActiveJob(id);
+}
+
 function addActiveJob(id, label, opts) {
-  activeJobs[id] = { label, startedAt: new Date(), ...(opts || {}) };
+  const origin = (opts && opts.origin !== undefined) ? opts.origin : _jobOrigin();
+  activeJobs[id] = { label, startedAt: new Date(), origin, originHost: _jobOriginHost(origin), ...(opts || {}) };
   _persistActiveJobs();
   renderActivityBar(null);  // update jobs section only
 }
@@ -18468,6 +18526,26 @@ function _journalStopLive() {
     sel._csRefresh = _refreshTrigger;
     sel._csRebuild = _buildOpts;
     _refreshTrigger();
+
+    // Keep the label in step with the real <select>. It used to change only on
+    // a pick or an explicit csRefresh(), so code that rebuilt the options
+    // (innerHTML) or set .value / .selectedIndex left the OLD label on screen
+    // while the select held another value. Seen in Push VM: the Target Server
+    // showed the server used last time, but the select had reset to the first
+    // server of the list — its datastores were loaded, and Push would have
+    // gone there.
+    new MutationObserver(function() { _refreshTrigger(); })
+      .observe(sel, { childList: true, subtree: true, characterData: true,
+                      attributes: true, attributeFilter: ['selected', 'label', 'disabled'] });
+    ['value', 'selectedIndex'].forEach(function(prop) {
+      var d = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, prop);
+      if (!d || !d.set) return;
+      Object.defineProperty(sel, prop, {
+        configurable: true,
+        get: function() { return d.get.call(this); },
+        set: function(v) { d.set.call(this, v); _refreshTrigger(); },
+      });
+    });
   };
 
   window.csRefresh = function(id) {
@@ -20122,6 +20200,8 @@ function _buildEventSubsHTML(p) {
     <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-pooldata"><span>Pool has permanent data errors (files lost)</span></label>
     <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-smart"><span>SMART error detected on any disk</span></label>
     <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-wearout"><span>Disk wearout exceeds <input type="number" id="al-${p}-wearout-pct" value="80" min="1" max="100" onclick="event.stopPropagation()">% <i class="info-tip tip-left tip-down" data-tip="Sends an alert when any SSD/NVMe reports wearout above this threshold."></i></span></label>
+    <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-pool-usage"><span>ZFS pool usage exceeds <input type="number" id="al-${p}-pool-usage-pct" value="80" min="1" max="100" onclick="event.stopPropagation()">% <i class="info-tip tip-left tip-down" data-tip="Checked every 5 minutes, using the used percentage shown on the Pool page. One notification when a pool crosses the level, again only after it went back 5 points below. ZFS slows down as a pool fills up, so keep pools under about 80%."></i></span></label>
+    <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-dataset-quota"><span>Dataset quota usage exceeds <input type="number" id="al-${p}-dataset-quota-pct" value="80" min="1" max="100" onclick="event.stopPropagation()">% <i class="info-tip tip-left tip-down" data-tip="Checked every 5 minutes for every dataset with a quota or refquota. A quota is measured without the space held by snapshots. One notification when a dataset crosses the level, again only after it went back 5 points below. Datasets that hold VM or container disks are covered by the VM / Container disk alert instead."></i></span></label>
     <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-login"><span>Failed logins exceed <input type="number" id="al-${p}-login-count" value="5" min="1" max="1000" onclick="event.stopPropagation()"> attempts</span></label>
     <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-updates"><span>OS security updates available</span></label>
     <label class="al-event-row"><input type="checkbox" id="al-${p}-ev-scrub"><span>Scrub completed with errors</span></label>
@@ -20203,6 +20283,10 @@ function _loadEventSubs(p, ev) {
   setChk(`al-${p}-ev-smart`,    ev.smart_error);
   setChk(`al-${p}-ev-wearout`,  ev.wearout_exceeded);
   setNum(`al-${p}-wearout-pct`, ev.wearout_threshold_pct, 80);
+  setChk(`al-${p}-ev-pool-usage`,      ev.pool_usage);
+  setNum(`al-${p}-pool-usage-pct`,     ev.pool_usage_threshold_pct, 80);
+  setChk(`al-${p}-ev-dataset-quota`,   ev.dataset_quota);
+  setNum(`al-${p}-dataset-quota-pct`,  ev.dataset_quota_threshold_pct, 80);
   setChk(`al-${p}-ev-login`,    ev.failed_login_alert);
   setNum(`al-${p}-login-count`, ev.failed_login_threshold, 5);
   setChk(`al-${p}-ev-updates`,  ev.security_updates);
@@ -20236,6 +20320,10 @@ function _collectEventSubs(p) {
     smart_error:            chk(`al-${p}-ev-smart`),
     wearout_exceeded:       chk(`al-${p}-ev-wearout`),
     wearout_threshold_pct:  num(`al-${p}-wearout-pct`, 80),
+    pool_usage:                   chk(`al-${p}-ev-pool-usage`),
+    pool_usage_threshold_pct:     num(`al-${p}-pool-usage-pct`, 80),
+    dataset_quota:                chk(`al-${p}-ev-dataset-quota`),
+    dataset_quota_threshold_pct:  num(`al-${p}-dataset-quota-pct`, 80),
     failed_login_alert:     chk(`al-${p}-ev-login`),
     failed_login_threshold: num(`al-${p}-login-count`, 5),
     security_updates:       chk(`al-${p}-ev-updates`),
@@ -21059,7 +21147,18 @@ async function _fetchPoolStatus() {
 function updatePoolNavDot() {
   const dot = document.getElementById('nav-pool-dot');
   if (!dot) return;
-  if (!allPoolsData.length) { dot.style.display = 'none'; return; }
+  if (!allPoolsData.length) { dot.style.display = 'none'; _clearLiveAlert('pool-usage'); return; }
+
+  // Pool at 85%+ used (same measure as the Pool page): always a live alert,
+  // whatever the notification settings — yellow, red from 95%. Mirrors
+  // storageUsageLiveAlerts on the server.
+  const fullPools = allPoolsData.map(p => {
+    const total = p.usable_size || p.size || 0;
+    const used  = p.usable_size ? (p.usable_used || 0) : (p.alloc || 0);
+    return { name: p.name, pct: total > 0 ? used / total * 100 : 0 };
+  }).filter(x => x.pct >= 85);
+  if (fullPools.length) _setLiveAlert('pool-usage', { severity: fullPools.some(x => x.pct >= 95) ? 'danger' : 'warn', label: 'Pool almost full', message: fullPools.map(x => `${x.name} ${Math.round(x.pct)}%`).join(', '), page: 'pool' });
+  else _clearLiveAlert('pool-usage');
 
   // Determine worst health across all pools.
   let worst = 'ONLINE'; // green
@@ -21108,6 +21207,21 @@ function updatePoolNavDot() {
   }
 }
 
+// How full a dataset is against its quota, in % (0 when there is none).
+// Same rule as datasetQuotaUsage on the server: quota without the space held
+// by snapshots (so snapshot accumulation alone can't trigger it), refquota
+// against the dataset's own data, the fuller one when both are set. Pool
+// roots and datasets backing Incus instances (covered by the VM / Container
+// disk alert) are skipped.
+function _dsQuotaPct(d) {
+  if (!d || d.depth === 0) return 0;
+  if (/^\/var\/(lib\/incus|lib\/lxd|snap\/lxd)\//.test(d.mountpoint || '')) return 0;
+  let pct = 0;
+  if (d.quota > 0)    pct = Math.max(pct, Math.max(0, (d.used || 0) - (d.used_by_snapshots || 0)) / d.quota * 100);
+  if (d.refquota > 0) pct = Math.max(pct, (d.refer || 0) / d.refquota * 100);
+  return pct;
+}
+
 // Called after datasetCache is updated to reflect quota state in the dot.
 // The dot only lights up (yellow) when a dataset is close to its quota.
 // Snapshot space is excluded so that snapshot accumulation cannot trigger the warning.
@@ -21116,34 +21230,20 @@ function _applyDatasetNavDot() {
   if (!dot) return;
   if (!datasetCache.length) { dot.style.display = 'none'; return; }
 
-  const WARN_THRESHOLD = 0.85; // flag when ≥ 85 % of quota is consumed
-  const isAlmostFull = datasetCache.some(d => {
-    if (d.depth === 0) return false; // pool-root capacity is covered by the pool dot
-    const snapUsed = d.used_by_snapshots || 0;
-    if (d.quota > 0) {
-      const nonSnapUsed = Math.max(0, (d.used || 0) - snapUsed);
-      if (nonSnapUsed / d.quota >= WARN_THRESHOLD) return true;
-    }
-    if (d.refquota > 0) {
-      if ((d.refer || 0) / d.refquota >= WARN_THRESHOLD) return true;
-    }
-    return false;
-  });
+  const nearFull = datasetCache
+    .map(d => ({ name: d.name, pct: _dsQuotaPct(d) }))
+    .filter(x => x.pct >= 85) // flag when ≥ 85 % of quota is consumed
+    .sort((a, b) => b.pct - a.pct);
 
-  if (!isAlmostFull) { dot.style.display = 'none'; _clearLiveAlert('dataset-quota'); return; }
+  if (!nearFull.length) { dot.style.display = 'none'; _clearLiveAlert('dataset-quota'); return; }
+  // Yellow from 85 %, red from 95 % (same levels as the server-side alert).
+  const red = nearFull.some(x => x.pct >= 95);
   dot.style.display = 'inline-block';
-  dot.style.background = '#f0b429';
-  dot.style.boxShadow = '0 0 4px rgba(240,180,41,0.6)';
+  dot.style.background = red ? '#ff453a' : '#f0b429';
+  dot.style.boxShadow = red ? '0 0 4px rgba(255,69,58,0.6)' : '0 0 4px rgba(240,180,41,0.6)';
   // Live alerts feed
-  const nearFull = datasetCache.filter(d => {
-    if (d.depth === 0) return false;
-    const snap = d.used_by_snapshots || 0;
-    if (d.quota > 0    && Math.max(0, (d.used||0) - snap) / d.quota >= 0.85) return true;
-    if (d.refquota > 0 && (d.refer||0) / d.refquota >= 0.85) return true;
-    return false;
-  }).map(d => d.name);
-  const msg = nearFull.slice(0, 3).join(', ') + (nearFull.length > 3 ? ` +${nearFull.length - 3} more` : '');
-  _setLiveAlert('dataset-quota', { severity: 'warn', label: 'Dataset near quota limit', message: msg, page: 'datasets' });
+  const msg = nearFull.slice(0, 3).map(x => `${x.name} ${Math.round(x.pct)}%`).join(', ') + (nearFull.length > 3 ? `, +${nearFull.length - 3} more` : '');
+  _setLiveAlert('dataset-quota', { severity: red ? 'danger' : 'warn', label: 'Dataset near quota limit', message: msg, page: 'datasets' });
 }
 
 // Lightweight fetch to keep the disk nav dot current without rendering the full page.
@@ -22050,14 +22150,17 @@ async function _doCreatePool() {
     alertEl.textContent = 'Failed to start pool creation.'; alertEl.classList.remove('hidden'); return;
   }
 
-  // Poll for completion (up to 5 minutes).
+  // Poll for completion (up to 5 minutes), on the server creating the pool
+  // even if the user switches InterLink servers meanwhile.
+  const poolOrigin = _jobOriginOf('pool-create');
   for (let i = 0; i < 150; i++) {
     await new Promise(r => setTimeout(r, 2000));
     try {
-      const sr = await fetch('/api/pool/create-status?id=' + encodeURIComponent(jobId));
+      const sr = await _jobFetch('/api/pool/create-status?id=' + encodeURIComponent(jobId), poolOrigin);
       const s = await sr.json();
       if (s.status === 'done') {
         removeActiveJob('pool-create');
+        if (!_jobIsViewed(poolOrigin)) { showToast('Pool ' + name + ' created', 'success'); return; }
         selectedPoolName = name;
         await refreshPoolBar();
         loadPool();
@@ -24027,6 +24130,16 @@ let _fixerOldDevice    = ''; // raw member path of failed disk (replace scene)
 let _fixerNewDevice    = ''; // /dev/sdX of replacement disk (replace scene)
 
 async function openPoolFixerWizard() {
+  // allPoolsData refreshes only every 60 s while the zpool status shown on
+  // the page refreshes every 10 s: re-read the pools so the wizard picks its
+  // scene from the state the user is looking at, not from a minute ago.
+  try {
+    const r = await fetch('/api/pools', { credentials: 'same-origin' });
+    if (r.ok) {
+      const fresh = (await r.json()) || [];
+      if (fresh.length) allPoolsData = fresh;
+    }
+  } catch (_) {}
   const pool = allPoolsData.find(p => p.name === selectedPoolName);
   if (!pool) return;
 
@@ -27870,7 +27983,8 @@ async function _extBootJobDiscovery() {
 }
 
 async function extCancelJob(jobId) {
-  try { await fetch(`/api/rsync-jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' }); } catch {}
+  const st = (typeof _bgJobs !== 'undefined') ? _bgJobs[jobId] : null;
+  try { await _jobFetch(`/api/rsync-jobs/${encodeURIComponent(jobId)}/cancel`, st ? st.origin : _jobOrigin(), { method: 'POST' }); } catch {}
   showToast('Cancelling sync…', 'info');
   setTimeout(loadExtStorages, 1200);
 }
@@ -45732,7 +45846,7 @@ function runReplicationTask(id, name, confirmed) {
         // panel (and any other long-lived websockets) alive across server
         // switches. Existing terminal tabs continue talking to whichever
         // server they were originally bound to; new tabs target the relay.
-        _applyRelayState(true, res.hostname || (res.relay_url || ''));
+        _applyRelayState(true, res.hostname || (res.relay_url || ''), serverId);
         _softRelayRefresh();
       } else {
         window.location.href = res.redirect_url;
@@ -46030,8 +46144,6 @@ function runReplicationTask(id, name, confirmed) {
 })(); // end InterLink IIFE
 
 // ===== Push InterLink =====
-let _pushJobsPollIv  = null;
-let _pushJobRates    = {}; // jobId → { lastSent, lastTime }
 let _pushSnapName    = null;
 let _pushDsILDataset    = null; // dataset/zvol name being pushed via modal-push-ds-il
 let _pushDsILSourceSize = 0;   // estimated bytes of the source (used for capacity check)
@@ -46399,81 +46511,20 @@ async function startPushInterlink() {
   }
 }
 
-async function cancelPushInterlinkJob(jobId) {
+async function cancelPushInterlinkJob(jobId, origin) {
   try {
-    await fetch(`/api/push-interlink/cancel/${encodeURIComponent(jobId)}`, {
-      method: 'POST', credentials: 'same-origin'
-    });
+    await _jobFetch(`/api/push-interlink/cancel/${encodeURIComponent(jobId)}`,
+      origin === undefined ? _jobOrigin() : origin, { method: 'POST' });
   } catch {}
 }
 
-async function _pollPushJobs() {
-  try {
-    const jobs = await fetch('/api/push-interlink/jobs', {credentials:'same-origin'}).then(r => r.json());
-    if (!Array.isArray(jobs)) return;
-
-    const active = jobs.filter(j => j.state === 'pending' || j.state === 'running');
-
-    // Remove stale push entries from activeJobs.
-    for (const id of Object.keys(activeJobs)) {
-      if (id.startsWith('push-') && !active.find(j => j.id === id)) {
-        delete activeJobs[id];
-        delete _pushJobRates[id];
-      }
-    }
-
-    const now = Date.now();
-    for (const j of active) {
-      const sent  = j.bytes_sent  || 0;
-      const total = j.total_bytes || 0;
-      const prev  = _pushJobRates[j.id] || { lastSent: 0, lastTime: now };
-      const dt    = (now - prev.lastTime) / 1000;
-      const rate  = dt > 0.5 ? (sent - prev.lastSent) / dt : 0;
-      _pushJobRates[j.id] = { lastSent: sent, lastTime: now };
-
-      const progress = total > 1024 ? sent / total
-                     : (j.percent > 0 ? j.percent / 100 : null);
-      const eta      = (rate > 0 && total > sent) ? Math.round((total - sent) / rate) : null;
-      const pctStr   = progress != null ? ` (${(progress * 100).toFixed(0)}%)` : '';
-
-      const isVM     = (j.snapshot_name || '').startsWith('vm:');
-      const vmName   = isVM ? j.snapshot_name.slice(3) : null;
-      const label    = isVM
-        ? 'VM Push: ' + vmName + ' → ' + j.remote_server + ':' + j.dest_dataset + pctStr
-        : 'Push: ' + j.snapshot_name + ' → ' + j.remote_server + ':' + j.dest_dataset + pctStr;
-
-      activeJobs[j.id] = {
-        label:       label,
-        startedAt:   new Date(j.started_at),
-        progress:    progress,
-        eta:         eta,
-        cancelJobId: j.id,
-      };
-    }
-
-    renderActivityBar(null);
-
-    if (active.length === 0) {
-      if (_pushJobsPollIv) { clearInterval(_pushJobsPollIv); _pushJobsPollIv = null; }
-      refreshActivityBar();
-      // Show error toasts for recently failed jobs.
-      const errored = jobs.filter(j => j.state === 'error' && j.ended_at &&
-        (now - new Date(j.ended_at).getTime()) < 12000);
-      for (const j of errored) {
-        const t = document.createElement('div');
-        t.textContent = 'Push failed: ' + j.error_msg;
-        t.style.cssText = 'position:fixed;bottom:24px;right:24px;z-index:99999;padding:10px 18px;border-radius:8px;font-size:13px;font-weight:600;color:#fff;background:#ff453a;box-shadow:0 4px 16px rgba(0,0,0,.4);transition:opacity .4s;';
-        document.body.appendChild(t);
-        setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 400); }, 5000);
-      }
-    }
-  } catch {}
-}
-
+// Push InterLink jobs are on the server job board (handlers/push_jobboard.go):
+// discovery adopts them with the generic poller, pinned to the server running
+// the push, so they stay in the activity bar across InterLink switches.
+// Called right after a push starts so the row appears without waiting for the
+// 10 s discovery tick.
 function _startPushJobsPolling() {
-  if (_pushJobsPollIv) return;
-  _pollPushJobs();
-  _pushJobsPollIv = setInterval(_pollPushJobs, 2500);
+  if (typeof _bgDiscoverAllJobs === 'function') _bgDiscoverAllJobs();
 }
 
 // ===== LXD VMs & Containers ===================================================
@@ -47033,8 +47084,20 @@ function _lxdTagMembers(tagKey) {
   return (_lxdInstancesCache || [])
     .filter(i => !((i.name || '').startsWith('bkup--')) && _lxdTagMatches(i, tagKey));
 }
-function _lxdTagGroupMenu(ev, tagKey) {
+async function _lxdTagGroupMenu(ev, tagKey) {
   ev.preventDefault(); ev.stopPropagation();
+  // Start all / Stop all count members by status: re-read the instance list
+  // first, the cached one is only as fresh as the last list view.
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 2000);
+    const r = await fetch('/api/incus/instances', { credentials: 'same-origin', signal: ctl.signal });
+    clearTimeout(t);
+    if (r.ok) {
+      _lxdInstancesCache = (await r.json()) || [];
+      _lxdInstancesCache.forEach(i => { if (_lxdInstInfo[i.name]) _lxdInstInfo[i.name].status = i.status; });
+    }
+  } catch (_) {}
   const members = _lxdTagMembers(tagKey);
   const toStart = members.filter(i => i.status === 'Stopped');
   const toStop  = members.filter(i => i.status === 'Running');
@@ -47144,6 +47207,7 @@ function _startCIStatsPolling() {
       const res = await fetch('/api/incus/instances/' + encodeURIComponent(_ciCurrentName) + '/stats');
       if (!res.ok) return;
       const stats = await res.json();
+      _lxdSyncCachedStatus(_ciCurrentName, stats.status);
       _ciUpdateStatusBadge(stats.status, _lxdStatusColor(stats.status));
       // Re-render the Live Information card body whenever the user can
       // see it (Summary tab visible). When they're on Logs / Monitor, the
@@ -47376,9 +47440,10 @@ function ciOpenCreateSnapshot() {
 function _bgPollSnapJob(jobId, label, onDone) {
   const key = 'snap-' + jobId;
   addActiveJob(key, label);
+  const origin = _jobOriginOf(key);
   (async function poll() {
     try {
-      const res = await fetch('/api/incus/create-progress?job_id=' + encodeURIComponent(jobId));
+      const res = await _jobFetch('/api/incus/create-progress?job_id=' + encodeURIComponent(jobId), origin);
       if (!res.ok) { removeActiveJob(key); showToast(label + ' — error polling status', 'error'); return; }
       const data = await res.json();
       if (data.status === 'done') {
@@ -47946,9 +48011,9 @@ function _ciRenderComposeContainers(list, stackStatus) {
       `<button onclick="_ciComposeShowLogs('${esc(c.name)}')"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/></svg> Last Outputs</button>` +
       `<button onclick="_ciComposeShowInspect('${esc(c.name)}')"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg> Inspect</button>`;
     const termMenu = running
-      ? `<button onclick="_ciComposeTermBottom('${esc(c.name)}')">Virtualization(Incus) Bottom Terminal</button>` +
-        `<button onclick="_ciComposeTermNewTab('${esc(c.name)}')">Virtualization(Incus) Tab Terminal</button>` +
-        `<button onclick="_ciComposeTermNewWindow('${esc(c.name)}')">Virtualization(Incus) Window Terminal</button>`
+      ? `<button onclick="_ciComposeTermBottom('${esc(c.name)}')">Incus Bottom Terminal</button>` +
+        `<button onclick="_ciComposeTermNewTab('${esc(c.name)}')">Incus Tab Terminal</button>` +
+        `<button onclick="_ciComposeTermNewWindow('${esc(c.name)}')">Incus Window Terminal</button>`
       : `<div style="padding:10px 14px;font-size:12px;color:var(--text-3);">Container must be running</div>`;
     rows += `<tr oncontextmenu="event.preventDefault();_ciComposeRowCtxMenu(event,'${esc(c.name)}','${esc(c.service||'')}',${running})">
       <td data-col="name" class="fb-truncstart" style="${cellTd}font-family:monospace;" title="${esc(c.name)}">${esc(c.name)}</td>
@@ -48488,9 +48553,9 @@ function _ciRenderDockerGroups(list) {
         + `<button onclick="_ciDockerShowLogs('${esc(c.id)}','${esc(c.name)}')"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/></svg> Last Outputs</button>`
         + `<button onclick="_ciDockerShowInspect('${esc(c.id)}','${esc(c.name)}')"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg> Inspect</button>`;
       const termMenu = running
-        ? `<button onclick="_ciDockerTermBottom('${esc(c.id)}','${esc(c.name)}')">Virtualization(Incus) Bottom Terminal</button>`
-          + `<button onclick="_ciDockerTermNewTab('${esc(c.id)}')">Virtualization(Incus) Tab Terminal</button>`
-          + `<button onclick="_ciDockerTermNewWindow('${esc(c.id)}')">Virtualization(Incus) Window Terminal</button>`
+        ? `<button onclick="_ciDockerTermBottom('${esc(c.id)}','${esc(c.name)}')">Incus Bottom Terminal</button>`
+          + `<button onclick="_ciDockerTermNewTab('${esc(c.id)}')">Incus Tab Terminal</button>`
+          + `<button onclick="_ciDockerTermNewWindow('${esc(c.id)}')">Incus Window Terminal</button>`
         : `<div style="padding:10px 14px;font-size:12px;color:var(--text-3);">Container must be running</div>`;
       const portsFmt = _dockerFmtPorts(c.ports);
       // text-overflow ellipsis on the truncated cells (name, image, ports)
@@ -48546,11 +48611,11 @@ function _ciDockerRowCtxMenu(ev, id, name, running, hasProject) {
   _ciDockerCloseAllRowMenus();
   _ciCtxBuild(ev.clientX, ev.clientY, [
     { kind: 'header', label: 'Terminal' },
-    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Bottom Terminal',
+    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Incus Bottom Terminal',
       onclick: () => _ciDockerTermBottom(id, name), enabled: running, dis_tip: 'Container must be running' },
-    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Tab Terminal',
+    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Incus Tab Terminal',
       onclick: () => _ciDockerTermNewTab(id), enabled: running, dis_tip: 'Container must be running' },
-    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Window Terminal',
+    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Incus Window Terminal',
       onclick: () => _ciDockerTermNewWindow(id), enabled: running, dis_tip: 'Container must be running' },
     { kind: 'divider' },
     ...(running
@@ -48574,11 +48639,11 @@ function _ciComposeRowCtxMenu(ev, name, service, running) {
   _ciComposeCloseAllRowMenus();
   _ciCtxBuild(ev.clientX, ev.clientY, [
     { kind: 'header', label: 'Terminal' },
-    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Bottom Terminal',
+    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Incus Bottom Terminal',
       onclick: () => _ciComposeTermBottom(name), enabled: running, dis_tip: 'Container must be running' },
-    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Tab Terminal',
+    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Incus Tab Terminal',
       onclick: () => _ciComposeTermNewTab(name), enabled: running, dis_tip: 'Container must be running' },
-    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Window Terminal',
+    { kind: 'item', label: '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Incus Window Terminal',
       onclick: () => _ciComposeTermNewWindow(name), enabled: running, dis_tip: 'Container must be running' },
     { kind: 'divider' },
     ...(running
@@ -50201,7 +50266,8 @@ function _bgPollJob(key, label, progressURL, onDone, opts) {
     // task even if a prior transient hiccup had dropped the bar entry.
     if (typeof activeJobs === 'object' && activeJobs && !activeJobs[key]) {
       addActiveJob(key, label, { clickFnName:'_openBgJobModal', clickArgs:[key],
-        cancelFnName: st.cancelURL ? '_bgCancelJobByURL' : undefined, cancelJobId: st.cancelURL || undefined });
+        cancelFnName: st.cancelURL ? '_bgCancelJobByURL' : undefined, cancelJobId: st.cancelURL || undefined,
+        origin: st.origin, originHost: st.originHost || _jobOriginHost(st.origin) });
     }
     return;
   }
@@ -50212,6 +50278,11 @@ function _bgPollJob(key, label, progressURL, onDone, opts) {
   // the task stays visible in the activity bar and never red-alerts after an
   // interlink switch (#7).
   st.localOnly = !!opts.localOnly;
+  // The server the job runs on: given by discovery, '' (home) for localOnly
+  // jobs, else the server on screen when it started. Polls and cancel go
+  // there whatever server is viewed later.
+  st.origin = opts.origin !== undefined ? opts.origin : (st.localOnly ? '' : _jobOrigin());
+  st.originHost = opts.originHost || _jobOriginHost(st.origin);
   st.kind = opts.kind || 'task'; st.startedAt = st.startedAt || Date.now();
   // Sub-type for kinds that have one (transfer → "copy"/"move"). Known from the
   // caller, so the modal titles itself correctly before the first poll returns.
@@ -50223,16 +50294,15 @@ function _bgPollJob(key, label, progressURL, onDone, opts) {
     clickArgs:    [key],
     cancelFnName: opts.cancelURL ? '_bgCancelJobByURL' : undefined,
     cancelJobId:  opts.cancelURL || undefined,
+    origin:       st.origin,
+    originHost:   st.originHost,
   });
 
   let fails = 0;
   (async function poll() {
     if (!st._polling) return; // job was finalized elsewhere — stop the loop
-    if (_relayActive && !st.localOnly) { setTimeout(poll, 3000); return; } // paused: viewing another server
     try {
-      const r = await fetch(progressURL, st.localOnly
-        ? { credentials: 'same-origin', headers: { 'X-ZNAS-No-Relay': '1' } }
-        : { credentials: 'same-origin' });
+      const r = await _jobFetch(progressURL, st.origin);
       if (!r.ok) {
         // v6.6.11 — NEVER drop a background task on a transient poll failure
         // (network blip, relay hiccup, busy server). The job runs server-side
@@ -50271,7 +50341,8 @@ function _bgPollJob(key, label, progressURL, onDone, opts) {
         return;
       }
       // Running — refresh progress, ETA, the bar label, and the open modal.
-      st.eta = _bgEstimateETA(st.lines, st.startedAt);
+      // A job that knows its own ETA (push: bytes/rate) reports eta_seconds.
+      st.eta = (typeof d.eta_seconds === 'number') ? d.eta_seconds : _bgEstimateETA(st.lines, st.startedAt);
       const aj = activeJobs[key];
       if (aj) {
         aj.eta = (st.eta && st.eta > 0) ? st.eta : null;
@@ -50396,15 +50467,13 @@ function _bgJobModalRender(key) {
 }
 
 // POSTs to a job's cancel endpoint (used by both the bar close button and the modal).
-async function _bgCancelJobByURL(cancelURL) {
+async function _bgCancelJobByURL(cancelURL, origin) {
   if (!cancelURL) return;
-  // Cancel must reach the same host the job is polling — for localOnly jobs
-  // that's the local server even while relaying (#7).
+  // Cancel must reach the host the job runs on, whatever server is viewed.
   const st = Object.values(_bgJobs).find(j => j && j.cancelURL === cancelURL);
-  const opts = { method: 'POST', credentials: 'same-origin' };
-  if (st && st.localOnly) opts.headers = { 'X-ZNAS-No-Relay': '1' };
+  if (origin === undefined) origin = st ? st.origin : _jobOrigin();
   try {
-    await fetch(cancelURL, opts);
+    await _jobFetch(cancelURL, origin, { method: 'POST' });
     showToast('Cancel requested — stopping…', 'info');
   } catch (e) { showToast('Cancel failed: ' + (e.message || e), 'error'); }
   _bgJobModalClose();
@@ -50414,7 +50483,7 @@ async function _bgCancelJobByURL(cancelURL) {
 function _bgPollBackupJob(jobId, label, onDone) {
   _bgPollJob('bkj-' + jobId, label,
     '/api/incus/backup-jobs/' + encodeURIComponent(jobId) + '/progress', onDone,
-    { kind: 'backup', localOnly: true, cancelURL: '/api/incus/backup-jobs/' + encodeURIComponent(jobId) + '/cancel' });
+    { kind: 'backup', localOnly: true, origin: _jobOriginOf('bkj-' + jobId), cancelURL: '/api/incus/backup-jobs/' + encodeURIComponent(jobId) + '/cancel' });
 }
 
 // Refresh the snapshot-button badge and the backup count.
@@ -50613,7 +50682,7 @@ async function rbSubmit() {
 function _bgPollRestoreJob(jobId, label, onDone) {
   _bgPollJob('brj-' + jobId, label,
     '/api/incus/restore-jobs/' + encodeURIComponent(jobId) + '/progress', onDone,
-    { kind: 'restore', localOnly: true, cancelURL: '/api/incus/restore-jobs/' + encodeURIComponent(jobId) + '/cancel' });
+    { kind: 'restore', localOnly: true, origin: _jobOriginOf('brj-' + jobId), cancelURL: '/api/incus/restore-jobs/' + encodeURIComponent(jobId) + '/cancel' });
 }
 
 // Server-authoritative job discovery. Backup/restore jobs run under
@@ -50660,9 +50729,9 @@ async function _bgDiscoverAllJobs() {
   // The home server always, plus the relayed peer when viewing one, so jobs on
   // both get a fully interactive row (live progress + working Cancel) rather
   // than the read-only fleet row the aggregate renders.
-  const sources = [{ opts: NORELAY, localOnly: true }];
+  const sources = [{ opts: NORELAY, localOnly: true, origin: '' }];
   if (typeof _relayActive !== 'undefined' && _relayActive) {
-    sources.push({ opts: { credentials: 'same-origin' }, localOnly: false });
+    sources.push({ opts: { credentials: 'same-origin' }, localOnly: false, origin: _jobOrigin() });
   }
 
   for (const src of sources) {
@@ -50687,6 +50756,9 @@ async function _bgDiscoverAllJobs() {
           // Honour the job's own pinning, but never pin a job discovered
           // through the relay to the local host — it does not live there.
           localOnly: src.localOnly && !!j.local_only,
+          // Every discovered job is pinned to the server that listed it.
+          origin: src.origin,
+          originHost: j.system || undefined,
         });
     }
   }
@@ -53380,7 +53452,10 @@ function ciConfirmDelete() {
 function _ciUpdateBurgerPushVisibility() {
   const pushBtn = document.getElementById('ci-push-interlink-btn');
   if (!pushBtn) return;
-  const hasLXDPeers = (_interlinkServersCache || []).some(s => s.lxd_enabled);
+  // Shown as soon as an InterLink server is configured, whether it is known
+  // to be up or not: the status cache is empty right after a restart, and
+  // the Push dialog itself says which targets are reachable.
+  const hasLXDPeers = (_interlinkServersCache || []).length > 0;
   // Push works for VMs and containers (incus copy is instance-type agnostic).
   const isInstance = _ciCurrentType === 'virtual-machine' || _ciCurrentType === 'container';
   const badge = document.getElementById('ci-status-badge');
@@ -53404,7 +53479,10 @@ function ciToggleBurger(e) {
       .then(servers => { _interlinkServersCache = servers || []; _ciUpdateBurgerPushVisibility(); })
       .catch(() => {});
   }
-  const hasLXDPeers = (_interlinkServersCache || []).some(s => s.lxd_enabled);
+  // Shown as soon as an InterLink server is configured, whether it is known
+  // to be up or not: the status cache is empty right after a restart, and
+  // the Push dialog itself says which targets are reachable.
+  const hasLXDPeers = (_interlinkServersCache || []).length > 0;
   const isVM = _ciCurrentType === 'virtual-machine';
   const isInstance = _ciCurrentType === 'virtual-machine' || _ciCurrentType === 'container';
   const badge = document.getElementById('ci-status-badge');
@@ -53733,6 +53811,7 @@ function _ciRenderLiveInfo(stats, cfg) {
   const usageEl = document.getElementById('ci-usage-body');
   if (!usageEl) return;
   if (cfg) _ciLastCfg = cfg; else cfg = _ciLastCfg;
+  _lxdSyncCachedStatus(_ciCurrentName, stats.status);
 
   const statusColor = stats.status === 'Running' ? '#3fb950' :
                       stats.status === 'Stopped' ? '#6e7681' :
@@ -54567,12 +54646,12 @@ function _lxdTermItems(name, type, status) {
     items.push({ kind:'item', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg> VGA Console', enabled:running, dis_tip:tip, onclick:() => openTermTab('vga:' + name) });
     items.push({ kind:'divider' });
   }
-  items.push({ kind:'item', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Bottom Terminal', enabled:running, dis_tip:tip, onclick:() => {
+  items.push({ kind:'item', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Incus Bottom Terminal', enabled:running, dis_tip:tip, onclick:() => {
     if (_ciTermTabs.has(name)) { _ciTermActivateTab(name); _ciTermEnsureVisible(); return; }
     _ciTermEnsureVisible(); _ciTermOpenTab(name);
   }});
-  items.push({ kind:'item', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Tab Terminal',    enabled:running, dis_tip:tip, onclick:() => openLXDConsole(name) });
-  items.push({ kind:'item', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Window Terminal', enabled:running, dis_tip:tip, onclick:() => openTermWindow('lxd:' + name) });
+  items.push({ kind:'item', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Incus Tab Terminal',    enabled:running, dis_tip:tip, onclick:() => openLXDConsole(name) });
+  items.push({ kind:'item', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Incus Window Terminal', enabled:running, dis_tip:tip, onclick:() => openTermWindow('lxd:' + name) });
   return items;
 }
 function _lxdActionItems(name, type) {
@@ -54593,7 +54672,8 @@ function _lxdActionItems(name, type) {
       dis_tip:'Instance must be stopped before moving storage', onclick:() => openLXDMoveStorageModal(name) });
   }
   if (isVM) {
-    const lxdPeers = (_interlinkServersCache || []).filter(s => s.lxd_enabled);
+    // Any configured InterLink server (up or down) — see _ciUpdateBurgerPushVisibility.
+    const lxdPeers = (_interlinkServersCache || []);
     if (lxdPeers.length > 0) {
       items.push({ kind:'divider' });
       items.push({ kind:'item', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg> Push InterLink', enabled:isStopped,
@@ -54690,9 +54770,45 @@ function _lxdRestoreLatestBackup(name, groups) {
 // Right-click a VM/container row → context menu. The first two entries are
 // fly-out submenus: Power (status choices) and Terminal (terminal types),
 // followed by the same actions as the ⋮ menu.
-function _lxdRowContextMenu(ev, name, type, status) {
+// The instance list is not re-polled, so the status painted in a row (and
+// kept in _lxdInstInfo / _lxdInstancesCache) can be minutes old — e.g. a VM
+// shut down from inside the guest still reads Running, and every menu entry
+// gated on "stopped" stays grey. Ask the server right before a menu is built
+// (short timeout, falls back to the cached value) and repaint the row.
+async function _lxdFreshStatus(name, fallback) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 1500);
+  try {
+    const r = await fetch('/api/incus/instances/' + encodeURIComponent(name) + '/status', { credentials: 'same-origin', signal: ctl.signal });
+    const d = r.ok ? await r.json() : null;
+    if (d && d.status) {
+      if (d.status !== ((_lxdInstInfo[name] || {}).status)) {
+        _lxdSyncCachedStatus(name, d.status);
+        const row = document.getElementById('lxd-row-' + name);
+        const sc = row && row.querySelector('td[data-col="status"]');
+        if (sc) sc.innerHTML = _lxdPowerBadgeHTML(name, d.status, _lxdStatusColor(d.status), d.status !== 'Running' && d.status !== 'Stopped' && d.status !== 'Error');
+      }
+      return d.status;
+    }
+  } catch (_) {
+  } finally { clearTimeout(t); }
+  return fallback !== undefined ? fallback : (_lxdInstInfo[name] || {}).status;
+}
+
+// The configured InterLink servers (Push InterLink appears as soon as there is
+// one). /fast lists them all instantly; only fetched when not loaded yet.
+async function _ensureInterlinkServersCache() {
+  if (Array.isArray(_interlinkServersCache) && _interlinkServersCache.length) return;
+  try {
+    const r = await fetch('/api/interlink/servers/fast', { credentials: 'same-origin' });
+    if (r.ok) _interlinkServersCache = (await r.json()) || [];
+  } catch (_) {}
+}
+
+async function _lxdRowContextMenu(ev, name, type, status) {
   ev.preventDefault();
   ev.stopPropagation();
+  [status] = await Promise.all([_lxdFreshStatus(name, status), _ensureInterlinkServersCache()]);
   const items = [];
   const power = _lxdPowerItems(name, status);
   if (power.length) items.push({ kind:'submenu', label:'<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg> Power', children: power });
@@ -54702,22 +54818,24 @@ function _lxdRowContextMenu(ev, name, type, status) {
   _ciCtxBuild(ev.clientX, ev.clientY, items);
 }
 
-function toggleLXDTermMenu(e, name, type) {
+async function toggleLXDTermMenu(e, name, type) {
   e.stopPropagation();
   const r = e.currentTarget.getBoundingClientRect();
-  const status = (_lxdInstInfo[name] || {}).status;
+  const status = await _lxdFreshStatus(name);
   _ciCtxBuild(r.left, r.bottom + 4, _lxdTermItems(name, type, status), 'term-' + name);
 }
 
-function toggleLXDPowerMenu(e, name, status) {
+async function toggleLXDPowerMenu(e, name, status) {
   e.stopPropagation();
   const r = e.currentTarget.getBoundingClientRect();
+  status = await _lxdFreshStatus(name, status);
   _ciCtxBuild(r.left, r.bottom + 4, _lxdPowerItems(name, status), 'power-' + name);
 }
 
-function toggleLXDBurger(e, name, type) {
+async function toggleLXDBurger(e, name, type) {
   e.stopPropagation();
   const r = e.currentTarget.getBoundingClientRect();
+  await Promise.all([_lxdFreshStatus(name), _ensureInterlinkServersCache()]);
   _ciCtxBuild(r.left, r.bottom + 4, _lxdActionItems(name, type), 'burger-' + name);
 }
 
@@ -56151,6 +56269,19 @@ function _lxdStatusColor(status) {
   return '#58a6ff'; // any other transitional → blue
 }
 
+// Keep the shared instance caches in step with a status we just read from
+// the server. The instance page polls its status every 3 s but used to paint
+// only the badge, so _lxdInstancesCache / _lxdInstInfo (only refreshed by the
+// list views) kept an old Running/Stopped — and every popup gated on them
+// (Push, Delete's force-stop row, the row menu, tag Start/Stop all) disagreed
+// with the page. Call it with a real Incus status, never a transitional label.
+function _lxdSyncCachedStatus(name, status) {
+  if (!name || !status) return;
+  const inst = (_lxdInstancesCache || []).find(i => i.name === name);
+  if (inst) inst.status = status;
+  if (_lxdInstInfo[name]) _lxdInstInfo[name].status = status;
+}
+
 function _ciUpdateStatusBadge(statusText, color) {
   const badge = document.getElementById('ci-status-badge');
   const label = document.getElementById('ci-status-label');
@@ -56225,11 +56356,18 @@ async function lxdPowerAction(name, action) {
 async function pollLXDInstanceStatus(name, targetStatus, jobId) {
   let tries = 0;
   const maxTries = 60;
+  const origin = jobId ? _jobOriginOf(jobId) : _jobOrigin();
   const poll = async () => {
     try {
-      const res = await fetch('/api/incus/instances/' + encodeURIComponent(name) + '/status');
-      if (!res.ok) { _finishLXDPoll(name, jobId); return; }
+      const res = await _jobFetch('/api/incus/instances/' + encodeURIComponent(name) + '/status', origin);
+      if (!res.ok) { _finishLXDPoll(name, jobId, origin); return; }
       const data = await res.json();
+      // Another server is on screen now: same-named rows there are not ours.
+      if (!_jobIsViewed(origin)) {
+        if (data.status === targetStatus || ++tries >= maxTries) { _finishLXDPoll(name, jobId, origin); return; }
+        setTimeout(poll, 2000);
+        return;
+      }
 
       // Update table row
       const row = document.getElementById('lxd-row-' + name);
@@ -56241,20 +56379,22 @@ async function pollLXDInstanceStatus(name, targetStatus, jobId) {
       }
 
       // Update CI detail header if open
+      _lxdSyncCachedStatus(name, data.status);
       if (name === _ciCurrentName) _ciUpdateStatusBadge(data.status, _lxdStatusColor(data.status));
 
       if (data.status === targetStatus || ++tries >= maxTries) {
-        _finishLXDPoll(name, jobId);
+        _finishLXDPoll(name, jobId, origin);
         return;
       }
-    } catch(e) { _finishLXDPoll(name, jobId); return; }
+    } catch(e) { _finishLXDPoll(name, jobId, origin); return; }
     setTimeout(poll, 2000);
   };
   setTimeout(poll, 2000);
 }
 
-function _finishLXDPoll(name, jobId) {
+function _finishLXDPoll(name, jobId, origin) {
   if (jobId) removeActiveJob(jobId);
+  if (!_jobIsViewed(origin)) return; // finished on a server not on screen
   loadLXDInstances();
   // Refresh CI detail stats if this instance is open
   if (name === _ciCurrentName) loadComputeInstanceDetail(name, _ciCurrentType);
@@ -56280,6 +56420,11 @@ async function lxdShutdownOrKillConfirm() {
   const jobId   = 'lxd-sok-' + name;
   let secsLeft  = timeout;
   addActiveJob(jobId, 'Shutting down ' + name + ' (' + secsLeft + 's)');
+  // Every request below — status polls AND the force stop at the deadline —
+  // goes to the server this VM is on, even if the user switches InterLink
+  // servers during the countdown (it used to follow the relay, so the force
+  // stop could hit a same-named instance on the newly viewed server).
+  const origin = _jobOriginOf(jobId);
 
   // Update table row to busy state
   const row = document.getElementById('lxd-row-' + name);
@@ -56289,7 +56434,7 @@ async function lxdShutdownOrKillConfirm() {
   // Fire-and-forget graceful shutdown. Do NOT await — lxc stop blocks on the
   // server until the VM responds or its internal timeout expires. Starting the
   // countdown here means the deadline and force-kill run independently.
-  fetch('/api/incus/instances/' + encodeURIComponent(name) + '/stop',
+  _jobFetch('/api/incus/instances/' + encodeURIComponent(name) + '/stop', origin,
     { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({force: false}) })
     .catch(() => {}); // errors are handled by the force-stop path below
 
@@ -56299,26 +56444,31 @@ async function lxdShutdownOrKillConfirm() {
     secsLeft = Math.max(0, Math.round((deadline - Date.now()) / 1000));
     updateActiveJob(jobId, 'Shutting down ' + name + ' (' + secsLeft + 's)');
     try {
-      const r = await fetch('/api/incus/instances/' + encodeURIComponent(name) + '/status');
+      const r = await _jobFetch('/api/incus/instances/' + encodeURIComponent(name) + '/status', origin);
       if (r.ok) {
         const d = await r.json();
+        if (!_jobIsViewed(origin)) {
+          if (d.status === 'Stopped') { _finishLXDPoll(name, jobId, origin); return; }
+        } else {
         const row2 = document.getElementById('lxd-row-' + name);
         if (row2) {
           const c = _lxdStatusColor(d.status);
           const sc = row2.querySelector('td[data-col="status"]');
           if (sc) sc.innerHTML = _lxdPowerBadgeHTML(name, d.status, c, d.status !== 'Running' && d.status !== 'Stopped');
         }
+        _lxdSyncCachedStatus(name, d.status);
         if (name === _ciCurrentName) _ciUpdateStatusBadge(d.status, _lxdStatusColor(d.status));
-        if (d.status === 'Stopped') { _finishLXDPoll(name, jobId); return; }
+        if (d.status === 'Stopped') { _finishLXDPoll(name, jobId, origin); return; }
+        }
       }
     } catch(_) {}
     if (Date.now() >= deadline) {
       updateActiveJob(jobId, 'Force-stopping ' + name + '…');
       try {
-        await fetch('/api/incus/instances/' + encodeURIComponent(name) + '/stop',
+        await _jobFetch('/api/incus/instances/' + encodeURIComponent(name) + '/stop', origin,
           { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({force: true}) });
       } catch(_) {}
-      setTimeout(() => _finishLXDPoll(name, jobId), 2000);
+      setTimeout(() => _finishLXDPoll(name, jobId, origin), 2000);
       return;
     }
     setTimeout(poll, 2000);
@@ -56330,6 +56480,7 @@ async function lxdShutdownOrKillConfirm() {
 
 let _vmpushVMName = '';
 let _vmpushJobID  = '';
+let _vmpushOrigin = ''; // server running the push (see _jobFetch)
 let _vmpushPollTimer = null;
 let _vmpushStartTime = 0;
 let _vmpushRemoteBridges = [];
@@ -56362,8 +56513,20 @@ async function openVMPushModal(name, type, isCompose) {
   document.getElementById('vmpush-nics-wrap').style.display = 'none';
   document.getElementById('vmpush-nics-tbody').innerHTML = '';
 
-  // Check if VM is stopped.
-  const inst = (_lxdInstancesCache || []).find(i => i.name === name);
+  // Check if VM is stopped. _lxdInstancesCache is only refreshed by the list
+  // views, so right after a shutdown it can still say Running while the
+  // instance page (and the burger item) already shows Stopped — re-ask the
+  // server before blocking the push on a stale status.
+  let inst = (_lxdInstancesCache || []).find(i => i.name === name);
+  if (inst && inst.status && inst.status.toLowerCase() !== 'stopped') {
+    try {
+      const r = await fetch('/api/incus/instances');
+      if (r.ok) {
+        _lxdInstancesCache = (await r.json()) || [];
+        inst = _lxdInstancesCache.find(i => i.name === name) || inst;
+      }
+    } catch (_) {}
+  }
   if (inst && inst.status && inst.status.toLowerCase() !== 'stopped') {
     document.getElementById('vmpush-stopped-warn').style.display = '';
     document.getElementById('vmpush-push-btn').disabled = true;
@@ -56391,15 +56554,26 @@ async function openVMPushModal(name, type, isCompose) {
     // Don't clobber the home server's cached peer list while relayed — other
     // UI (LXD-peer hints, dropdowns) relies on it reflecting the local server.
     if (!_relayActive) _interlinkServersCache = servers || [];
-    const peers = servers.filter(s => s.online && s.lxd_enabled);
+    // Every configured server is listed; the ones that cannot take a push
+    // right now are greyed with the reason instead of silently missing.
+    const usable = s => s.online && s.lxd_enabled;
+    const peers = (servers || []).slice().sort((a, b) => (usable(b) ? 1 : 0) - (usable(a) ? 1 : 0));
+    const firstUsable = peers.find(usable);
     if (!peers.length) {
-      serverSel.innerHTML = '<option value="">No online InterLink servers with Virtualization(Incus)</option>';
+      serverSel.innerHTML = '<option value="">No InterLink servers configured</option>';
       document.getElementById('vmpush-push-btn').disabled = true;
     } else {
-      serverSel.innerHTML = peers.map(s =>
-        `<option value="${esc(s.id)}">${esc(s.hostname)} (${esc(new URL(s.url).host)})</option>`
-      ).join('');
-      await _vmpushLoadRemote(peers[0].id);
+      serverSel.innerHTML = peers.map(s => {
+        const why = !s.online ? ' — offline' : (!s.lxd_enabled ? ' — Incus not available' : '');
+        return `<option value="${esc(s.id)}"${usable(s) ? '' : ' disabled'}${s === firstUsable ? ' selected' : ''}>${esc(s.hostname)} (${esc(new URL(s.url).host)})${why}</option>`;
+      }).join('');
+      if (firstUsable) {
+        await _vmpushLoadRemote(firstUsable.id);
+      } else {
+        serverSel.value = '';
+        document.getElementById('vmpush-pool-sel').innerHTML = '<option value="">No reachable server with Incus</option>';
+        document.getElementById('vmpush-push-btn').disabled = true;
+      }
     }
   } catch(e) {
     serverSel.innerHTML = '<option value="">Failed to load servers</option>';
@@ -56428,7 +56602,11 @@ async function _vmpushOnServerChange() {
   }
 }
 
+// Bumped on every load: a slower answer for a server the user has since
+// switched away from must not overwrite the newer server's datastores.
+let _vmpushLoadSeq = 0;
 async function _vmpushLoadRemote(serverID) {
+  const seq = ++_vmpushLoadSeq;
   const poolSel = document.getElementById('vmpush-pool-sel');
   const pushBtn = document.getElementById('vmpush-push-btn');
   poolSel.innerHTML = '<option value="">Loading…</option>';
@@ -56450,6 +56628,7 @@ async function _vmpushLoadRemote(serverID) {
       _apiFetch('/api/incus/interlink-lxd-status'),
       _apiFetch('/api/incus/interlink/remote-lxd-instances/' + encodeURIComponent(serverID)).catch(() => null),
     ]);
+    if (seq !== _vmpushLoadSeq) return; // another server was picked meanwhile
 
     const pools = poolsRes.pools || [];
     poolSel.innerHTML = pools.map(p =>
@@ -56474,6 +56653,7 @@ async function _vmpushLoadRemote(serverID) {
     }
     _vmpushValidateNames();
   } catch(e) {
+    if (seq !== _vmpushLoadSeq) return;
     poolSel.innerHTML = `<option value="">Error: ${esc(e.message)}</option>`;
     // Re-render NIC table showing error state (no remote bridges available).
     await _vmpushRenderNICTable([]);
@@ -56824,6 +57004,7 @@ async function _vmpushStart() {
       })
     });
     _vmpushJobID = res.job_id;
+    _vmpushOrigin = _jobOrigin();
     _vmpushStartTime = Date.now();
 
     // Switch to progress view.
@@ -56844,7 +57025,12 @@ function _vmpushPoll() {
   if (!_vmpushJobID) return;
   _vmpushPollTimer = setTimeout(async () => {
     try {
-      const jobs = await _apiFetch('/api/push-interlink/jobs');
+      // Asked of the server running the push: after an InterLink switch the
+      // plain URL reached the other server, found no job and reported a
+      // false "Transfer complete".
+      const jr = await _jobFetch('/api/push-interlink/jobs', _vmpushOrigin);
+      if (!jr.ok) throw new Error('HTTP ' + jr.status);
+      const jobs = await jr.json();
       const job  = (jobs || []).find(j => j.id === _vmpushJobID);
       if (!job) { _vmpushDone(null, 'Transfer complete.'); return; }
       // Effective percent: use real byte ratio when available, else fall back to Percent field.
@@ -56894,7 +57080,7 @@ function _vmpushDone(errMsg, successMsg, cancelled) {
 async function _vmpushCancel() {
   if (!_vmpushJobID) { closeVMPushModal(); return; }
   try {
-    await _apiFetch('/api/incus/push-interlink/cancel/' + encodeURIComponent(_vmpushJobID), { method: 'POST' });
+    await _jobFetch('/api/incus/push-interlink/cancel/' + encodeURIComponent(_vmpushJobID), _vmpushOrigin, { method: 'POST' });
   } catch(_) {}
   _vmpushDone(null, null, true);
 }
@@ -56915,14 +57101,21 @@ function confirmLXDDelete(name, status, displayName) {
   document.getElementById('lxd-delete-submit-btn').textContent = 'Delete';
   const forceRow = document.getElementById('lxd-delete-force-row');
   const forceChk = document.getElementById('lxd-delete-force');
-  if (instStatus === 'Running') {
-    forceRow.classList.remove('hidden');
-    forceChk.checked = false;
-  } else {
-    forceRow.classList.add('hidden');
-    forceChk.checked = false;
-  }
+  const applyForceRow = st => forceRow.classList.toggle('hidden', st !== 'Running');
+  forceChk.checked = false;
+  applyForceRow(instStatus);
   document.getElementById('modal-lxd-delete').classList.remove('hidden');
+  // The status above may come from a cached list; confirm it with the server
+  // so a VM started elsewhere still gets the "force stop first" option
+  // (without it the delete fails on a running instance).
+  fetch('/api/incus/instances/' + encodeURIComponent(name) + '/status', { credentials: 'same-origin' })
+    .then(r => r.ok ? r.json() : null)
+    .then(d => {
+      if (!d || !d.status || _lxdDeleteName !== name) return;
+      _lxdSyncCachedStatus(name, d.status);
+      applyForceRow(d.status);
+    })
+    .catch(() => {});
 }
 
 async function submitLXDDelete() {
@@ -57714,8 +57907,9 @@ async function submitLXDDiskMove() {
   }
 }
 
-async function dmvCancelJob(jobId) {
+async function dmvCancelJob(jobId, origin) {
   if (!jobId) return;
+  if (origin === undefined) origin = _jobOriginOf('dmv-' + jobId);
   const job = _dmvJobs[jobId];
   if (!job) {
     // No local mirror (post-refresh case). Try server-side cancel using
@@ -57724,7 +57918,7 @@ async function dmvCancelJob(jobId) {
     return;
   }
   try {
-    await fetch('/api/incus/instances/' + encodeURIComponent(job.instance) + '/disk-move/cancel?job_id=' + encodeURIComponent(jobId), {
+    await _jobFetch('/api/incus/instances/' + encodeURIComponent(job.instance) + '/disk-move/cancel?job_id=' + encodeURIComponent(jobId), origin, {
       method: 'POST',
     });
   } catch(_) {}
@@ -57734,7 +57928,7 @@ async function dmvPollJob(jobId) {
   const job = _dmvJobs[jobId];
   if (!job) return;
   try {
-    const res = await fetch('/api/incus/instances/' + encodeURIComponent(job.instance) + '/disk-move/progress?job_id=' + encodeURIComponent(jobId));
+    const res = await _jobFetch('/api/incus/instances/' + encodeURIComponent(job.instance) + '/disk-move/progress?job_id=' + encodeURIComponent(jobId), _jobOriginOf('dmv-' + jobId));
     if (!res.ok) throw new Error(await res.text());
     const d = await res.json();
     job.status = d.status;
@@ -60658,10 +60852,11 @@ async function submitLXDISOFetch() {
 function _trackISOFetchJob(jobId, label, pool) {
   const jobKey = 'iso-fetch-' + jobId;
   addActiveJob(jobKey, 'Downloading ISO: ' + label);
+  const origin = _jobOriginOf(jobKey);
   let lastBytes = -1;
   (async function poll() {
     try {
-      const r = await fetch('/api/incus/isos/fetch/progress?job_id=' + encodeURIComponent(jobId));
+      const r = await _jobFetch('/api/incus/isos/fetch/progress?job_id=' + encodeURIComponent(jobId), origin);
       if (!r.ok) {
         // Backend may have GC'd the job entry — treat as terminal.
         showToast('ISO download lost (job entry expired)', 'warning');
@@ -60856,10 +61051,11 @@ async function loadLXDImageSources(sourceSelectId, imageSelectId, kind) {
 function _bgPollLXDJob(jobId, label) {
   const jobKey = 'lxd-create-' + jobId;
   addActiveJob(jobKey, label);
+  const origin = _jobOriginOf(jobKey);
   const baseLabel = label;
   (async function poll() {
     try {
-      const res = await fetch('/api/incus/create-progress?job_id=' + encodeURIComponent(jobId));
+      const res = await _jobFetch('/api/incus/create-progress?job_id=' + encodeURIComponent(jobId), origin);
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
       // Show last meaningful log line as a subtitle in the activity bar.
@@ -60979,7 +61175,7 @@ function _lxdProgressHideToBackground() {
 async function pollLXDProgress(jobId, seenLines) {
   _lxdActivePollIds.add(String(jobId));
   try {
-    const res = await fetch('/api/incus/create-progress?job_id=' + encodeURIComponent(jobId));
+    const res = await _jobFetch('/api/incus/create-progress?job_id=' + encodeURIComponent(jobId), _jobOriginOf('lxd-create-' + jobId));
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
     const logEl = document.getElementById('lxd-progress-log');
@@ -61334,15 +61530,16 @@ async function pxiStartImport() {
   }
 }
 
-async function pxiCancelJob(jobId) {
+async function pxiCancelJob(jobId, origin) {
   try {
-    await fetch('/api/incus/proxmox-import/cancel?job_id=' + encodeURIComponent(jobId), { method: 'POST' });
+    await _jobFetch('/api/incus/proxmox-import/cancel?job_id=' + encodeURIComponent(jobId),
+      origin === undefined ? _jobOriginOf('pxi-' + jobId) : origin, { method: 'POST' });
   } catch(_) {}
 }
 
 async function pxiPollJob(jobId) {
   try {
-    const res = await fetch('/api/incus/proxmox-import/progress?job_id=' + encodeURIComponent(jobId));
+    const res = await _jobFetch('/api/incus/proxmox-import/progress?job_id=' + encodeURIComponent(jobId), _jobOriginOf('pxi-' + jobId));
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
 
@@ -61405,7 +61602,7 @@ function pxiFormatRAM(mb) {
 // consistent view regardless of which flow is running.
 async function _pollLXDEnableJobInto(jobId, seenLines, activeJobKey) {
   try {
-    const res = await fetch('/api/incus/enable/progress?job_id=' + encodeURIComponent(jobId));
+    const res = await _jobFetch('/api/incus/enable/progress?job_id=' + encodeURIComponent(jobId), activeJobKey ? _jobOriginOf(activeJobKey) : _jobOrigin());
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
     const logEl = document.getElementById('lxd-progress-log');
@@ -62105,14 +62302,17 @@ async function lxdEnableDone() {
 
 let _relayActive   = false;
 let _relayHostname = '';
+let _relayServerID = ''; // home's linked-server id of the relay target (job pinning)
 
 // Apply or clear relay state variables.  Called on page load (from /api/auth/me data)
 // and after switching/exiting relay mode.
 // The sidebar hostname label is always the local server name — set by /api/version handler,
 // not here, so this function never touches DOM and is safe to call before the IIFE runs.
-function _applyRelayState(active, hostname) {
+function _applyRelayState(active, hostname, serverID) {
   _relayActive   = !!active;
   _relayHostname = hostname || '';
+  if (!_relayActive) _relayServerID = '';
+  else if (serverID !== undefined) _relayServerID = serverID || '';
 }
 
 // _softRelayRefresh re-fetches the data the page depends on after a relay
@@ -62306,10 +62506,22 @@ async function _softRelayRefresh() {
     // talking to whichever server it was originally bound to. That's
     // the only piece of bottom-bar state that persists across server
     // switches.
+    //
+    // v6.12.13: running tasks are no longer wiped. Each one is pinned to the
+    // server it runs on (see _jobFetch) and keeps reporting from there, with
+    // a host chip when that is not the server on screen — so a push started
+    // on one server stays visible after switching away and back. Only jobs
+    // with no known server (legacy entries) are dropped, since their pollers
+    // would follow the new relay target. Discovery then adopts the newly
+    // viewed server's own running jobs right away.
     if (typeof activeJobs === 'object' && activeJobs) {
-      for (const k of Object.keys(activeJobs)) delete activeJobs[k];
+      for (const [k, j] of Object.entries(activeJobs)) {
+        if (!j || j.origin === undefined || j.origin === null) delete activeJobs[k];
+      }
+      if (typeof _persistActiveJobs === 'function') _persistActiveJobs();
+      if (typeof renderActivityBar === 'function') renderActivityBar(null);
     }
-    try { localStorage.removeItem('znas_active_jobs_v1'); } catch(_) {}
+    if (typeof _bgDiscoverAllJobs === 'function') _bgDiscoverAllJobs();
     if (typeof refreshActivityBar === 'function') {
       // Fire-and-forget; the poller's next tick will re-pull anyway, but
       // this one closes the window where the previous server's audit
@@ -63031,13 +63243,13 @@ function _navInjectTerminalItems(dd, inst) {
   if (isVM) {
     mk('<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg> VGA Console', () => openTermTab('vga:' + name));
   }
-  mk('<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Bottom Terminal', () => {
+  mk('<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Incus Bottom Terminal', () => {
     if (_ciTermTabs.has(name)) { _ciTermActivateTab(name); _ciTermEnsureVisible(); return; }
     _ciTermEnsureVisible();
     _ciTermOpenTab(name);
   });
-  mk('<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Tab Terminal',    () => openLXDConsole(name));
-  mk('<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Virtualization(Incus) Window Terminal', () => openTermWindow('lxd:' + name));
+  mk('<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Incus Tab Terminal',    () => openLXDConsole(name));
+  mk('<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/></svg> Incus Window Terminal', () => openTermWindow('lxd:' + name));
   // Separator between our injected items and the burger's existing ones.
   const sep = document.createElement('hr');
   sep.className = 'menu-sep';
