@@ -19,11 +19,7 @@ import (
 // with a *ReplicationConfirmError unless allowDestroy is set.
 // Returns the sent snapshot's suffix (after "@") for task.LastSnap.
 func RunReplication(task *config.ReplicationTask, send func(string), existingSnap string, allowDestroy bool) (snapSuffix string, err error) {
-	remoteUser := task.RemoteUser
-	if remoteUser == "" {
-		remoteUser = "root"
-	}
-	sshTarget := fmt.Sprintf("%s@%s", remoteUser, task.RemoteHost)
+	sshTarget := ReplicationSSHTarget(task.RemoteUser, task.RemoteHost)
 
 	var fullSnapName string // dataset@snapname — used in zfs send
 	sendSnap := ""          // suffix when the snapshot already exists
@@ -169,8 +165,18 @@ func RunReplication(task *config.ReplicationTask, send func(string), existingSna
 	if sendWaitErr != nil {
 		return "", fmt.Errorf("zfs send failed: %w", sendWaitErr)
 	}
+	replRestoreProps(sshTarget, task.RemoteDataset, plan.Restore, send)
 
 	return snapSuffix, nil
+}
+
+// ReplicationSSHTarget is the ssh destination a replication reaches its
+// host through; the user defaults to root.
+func ReplicationSSHTarget(user, host string) string {
+	if user == "" {
+		user = "root"
+	}
+	return user + "@" + host
 }
 
 // replicationSSHOpts are the ssh options for scheduled replication. A target

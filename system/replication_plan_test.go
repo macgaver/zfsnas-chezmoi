@@ -56,6 +56,9 @@ type fakeZFS struct {
 	children  []string // extra snapshots under the destination (recursive)
 	cmds      []string
 	sshErr    bool
+	encrypt   string // destination "encryption\tencryptionroot" ("" = off)
+	local     string // destination properties set by hand, "prop\tvalue" lines
+	busy      bool   // destroying the destination dataset fails: in use
 }
 
 func (f *fakeZFS) run(target string, args ...string) (string, error) {
@@ -66,7 +69,20 @@ func (f *fakeZFS) run(target string, args ...string) (string, error) {
 	ds := args[len(args)-1]
 	switch {
 	case args[0] == "destroy":
+		if f.busy && !strings.Contains(ds, "@") {
+			return "cannot unmount '/" + ds + "': pool or dataset is busy\n", errors.New("exit status 1")
+		}
 		return "", nil
+	case args[0] == "set":
+		return "", nil
+	case args[0] == "get" && strings.Contains(strings.Join(args, " "), "encryptionroot"):
+		if f.encrypt == "" {
+			return "off\n-\n", nil
+		}
+		e, r, _ := strings.Cut(f.encrypt, "\t")
+		return e + "\n" + r + "\n", nil
+	case args[0] == "get":
+		return f.local, nil
 	case strings.Contains(strings.Join(args, " "), "-o name,used"):
 		if !f.dstExists {
 			return "cannot open '" + ds + "': dataset does not exist\n", errors.New("exit status 1")
@@ -94,9 +110,10 @@ func (f *fakeZFS) run(target string, args ...string) (string, error) {
 }
 
 func withFakeZFS(t *testing.T, f *fakeZFS) {
-	old := replRunner
+	old, oldEnc := replRunner, replSourceEncrypted
 	replRunner = f.run
-	t.Cleanup(func() { replRunner = old })
+	replSourceEncrypted = func(string) bool { return false } // no real zfs in tests
+	t.Cleanup(func() { replRunner, replSourceEncrypted = old, oldEnc })
 }
 
 func (f *fakeZFS) destroyed() []string {
@@ -131,7 +148,7 @@ func TestReplPrepare_NeverDeletesWithoutConfirmation(t *testing.T) {
 	if err != nil || p.Mode != replFull {
 		t.Fatalf("%+v %v", p, err)
 	}
-	if d := strings.Join(f.destroyed(), ","); d != "destroy back/dst@p,destroy back/dst@q,destroy back/dst/child@p" {
+	if d := strings.Join(f.destroyed(), ","); d != "destroy back/dst@p,destroy back/dst@q,destroy back/dst/child@p,destroy -r back/dst" {
 		t.Fatalf("destroyed %s", d)
 	}
 }
@@ -184,5 +201,82 @@ func TestReplPrepare_FreshDestination(t *testing.T) {
 	p, err := replPrepare("", "tank/src", "back/dst", "a", "", false, false, func(string) {})
 	if err != nil || p.Mode != replFull {
 		t.Fatalf("%+v %v", p, err)
+	}
+}
+
+func withSourceEncrypted(t *testing.T, enc bool) {
+	old := replSourceEncrypted
+	replSourceEncrypted = func(string) bool { return enc }
+	t.Cleanup(func() { replSourceEncrypted = old })
+}
+
+func (f *fakeZFS) ran(prefix string) []string {
+	var out []string
+	for _, c := range f.cmds {
+		if _, a, _ := strings.Cut(c, "|"); strings.HasPrefix(a, prefix) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// #211: an existing empty destination is removed before the full send (ZFS
+// refuses to overwrite it when encryption is involved) and the settings set
+// on it by hand are kept for the received copy.
+func TestReplPrepare_EmptyDestinationIsRecreated(t *testing.T) {
+	withSourceEncrypted(t, false)
+	f := &fakeZFS{src: snaps("a:1"), dstExists: true, dstUsed: 98304,
+		encrypt: "aes-256-gcm\tback", local: "quota\t1099511627776\ncompression\tzstd\nkeylocation\tprompt\n"}
+	withFakeZFS(t, f)
+	p, err := replPrepare("", "tank/src", "back/dst", "a", "", false, false, func(string) {})
+	if err != nil || p.Mode != replFull {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if d := strings.Join(f.destroyed(), ","); d != "destroy -r back/dst" {
+		t.Fatalf("destroyed %s", d)
+	}
+	want := [][2]string{{"quota", "1099511627776"}, {"compression", "zstd"}}
+	if fmt.Sprint(p.Restore) != fmt.Sprint(want) {
+		t.Fatalf("restore %v, want %v (key properties stay off)", p.Restore, want)
+	}
+	replRestoreProps("", "back/dst", p.Restore, func(string) {})
+	if s := strings.Join(f.ran("set"), ","); s != "set quota=1099511627776 back/dst,set compression=zstd back/dst" {
+		t.Fatalf("set %s", s)
+	}
+}
+
+// A destination with its own key is never swapped for a copy that would not
+// carry it; nothing is deleted.
+func TestReplPrepare_OwnEncryptionRootRefused(t *testing.T) {
+	withSourceEncrypted(t, false)
+	f := &fakeZFS{src: snaps("a:1"), dstExists: true, dstUsed: 98304, encrypt: "aes-256-gcm\tback/dst"}
+	withFakeZFS(t, f)
+	_, err := replPrepare("", "tank/src", "back/dst", "a", "", false, false, func(string) {})
+	if err == nil || !strings.Contains(err.Error(), "its own key") || len(f.destroyed()) != 0 {
+		t.Fatalf("err %v destroyed %v", err, f.destroyed())
+	}
+	// A raw send brings the source's own encryption: then it may go.
+	withSourceEncrypted(t, true)
+	if _, err := replPrepare("", "tank/src", "back/dst", "a", "", false, false, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReplPrepare_BusyDestinationExplained(t *testing.T) {
+	withSourceEncrypted(t, false)
+	f := &fakeZFS{src: snaps("a:1"), dstExists: true, dstUsed: 98304, busy: true}
+	withFakeZFS(t, f)
+	_, err := replPrepare("", "tank/src", "back/dst", "a", "", false, false, func(string) {})
+	if err == nil || !strings.Contains(err.Error(), "is in use") {
+		t.Fatalf("err %v", err)
+	}
+}
+
+// A destination that does not exist is left to the receive: nothing to clear.
+func TestReplPrepare_MissingDestinationNotTouched(t *testing.T) {
+	f := &fakeZFS{src: snaps("a:1")}
+	withFakeZFS(t, f)
+	if _, err := replPrepare("", "tank/src", "back/dst", "a", "", false, false, func(string) {}); err != nil || len(f.ran("get")) != 0 || len(f.destroyed()) != 0 {
+		t.Fatalf("err %v cmds %v", err, f.cmds)
 	}
 }

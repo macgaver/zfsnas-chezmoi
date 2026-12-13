@@ -56,6 +56,12 @@ func HandleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 	if p.Retention < 1 {
 		p.Retention = 7
 	}
+	if p.LocalReplRetention < 0 {
+		p.LocalReplRetention = 0
+	}
+	if p.ReplicationRetention < 0 {
+		p.ReplicationRetention = 0
+	}
 	if p.Label == "" {
 		p.Label = "auto"
 	}
@@ -95,6 +101,12 @@ func HandleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 	p.ID = id
 	if p.Retention < 1 {
 		p.Retention = 1
+	}
+	if p.LocalReplRetention < 0 {
+		p.LocalReplRetention = 0
+	}
+	if p.ReplicationRetention < 0 {
+		p.ReplicationRetention = 0
 	}
 	if p.Label == "" {
 		p.Label = "auto"
@@ -374,6 +386,7 @@ func execScheduledSnapshot(p *scheduler.Policy, appCfg *config.AppConfig) error 
 		Details: details,
 	})
 	// Run local replication if configured for this policy.
+	localReplOK := false
 	if p.LocalReplEnabled && p.LocalReplDataset != "" {
 		var localLogBuf strings.Builder
 		var afterSep bool
@@ -414,6 +427,7 @@ func execScheduledSnapshot(p *scheduler.Policy, appCfg *config.AppConfig) error 
 			p.LastLocalReplError = ""
 			p.LastLocalReplSnap = localSnap
 			p.LastLocalReplConfirm = nil
+			localReplOK = true
 			audit.Log(audit.Entry{
 				Action:  audit.ActionRunReplication,
 				Target:  p.Dataset,
@@ -424,6 +438,7 @@ func execScheduledSnapshot(p *scheduler.Policy, appCfg *config.AppConfig) error 
 	}
 
 	// Run remote replication if configured for this policy.
+	remoteReplOK := false
 	if p.ReplicationEnabled && p.ReplicationHost != "" && p.ReplicationDataset != "" {
 		// If the remote host belongs to a linked InterLink server, set up SSH keys and
 		// ZFS permissions just like Push InterLink does before every transfer.
@@ -492,6 +507,7 @@ func execScheduledSnapshot(p *scheduler.Policy, appCfg *config.AppConfig) error 
 			p.LastRepLog = repLogBuf.String()
 			p.LastRepSnap = repSnap // hint only: the base is checked on both sides
 			p.LastRepConfirm = nil
+			remoteReplOK = true
 			audit.Log(audit.Entry{
 				Action:  audit.ActionRunReplication,
 				Target:  p.Dataset,
@@ -523,8 +539,38 @@ func execScheduledSnapshot(p *scheduler.Policy, appCfg *config.AppConfig) error 
 			p.LastError = "Retention: " + errs[0].Error()
 		}
 	}
+	// Destination retention (#211): only after a replication that worked,
+	// so the snapshot it just sent (the next incremental's base) is known
+	// and kept.
+	if localReplOK && p.LocalReplRetention > 0 {
+		removed, errs := system.PruneReplicaSnapshots("", p.LocalReplDataset, label, p.LocalReplRetention, p.LocalReplRecursive, p.LastLocalReplSnap)
+		noteDestRetention(p, "Local destination", removed, errs)
+	}
+	if remoteReplOK && p.ReplicationRetention > 0 {
+		target := system.ReplicationSSHTarget(p.ReplicationUser, p.ReplicationHost)
+		removed, errs := system.PruneReplicaSnapshots(target, p.ReplicationDataset, label, p.ReplicationRetention, p.ReplicationRecursive, p.LastRepSnap)
+		noteDestRetention(p, "Remote destination", removed, errs)
+	}
 
 	return nil
+}
+
+// noteDestRetention records a destination prune in the run's details; a
+// failure flags the run as a warning (the snapshot and replication worked).
+func noteDestRetention(p *scheduler.Policy, which string, removed int, errs []error) {
+	for _, e := range errs {
+		log.Printf("[scheduler] %s prune policy %s: %v", strings.ToLower(which), p.ID, e)
+	}
+	if removed > 0 {
+		p.LastDetails += fmt.Sprintf(" · %s retention removed %d", which, removed)
+	}
+	if len(errs) > 0 {
+		p.LastDetails += fmt.Sprintf(" · %s retention could not remove %d: %s", which, len(errs), errs[0].Error())
+		if p.LastStatus == "ok" {
+			p.LastStatus = "warning"
+			p.LastError = which + " retention: " + errs[0].Error()
+		}
+	}
 }
 
 // policyReplicationBases: the snapshot each of the policy's replications

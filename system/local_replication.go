@@ -110,12 +110,15 @@ func RunLocalReplication(sourceDataset, fullSnapName, destDataset, lastSnap stri
 		}
 	}
 
-	if sendWaitErr != nil {
-		return "", fmt.Errorf("zfs send failed: %w: %s", sendWaitErr, strings.TrimSpace(sendStderr.String()))
-	}
+	// A failed receive closes the pipe, so send dies of "broken pipe": the
+	// receive's own error is the one that says what went wrong (#211).
 	if recvWaitErr != nil {
 		return "", fmt.Errorf("zfs receive failed: %w: %s", recvWaitErr, strings.TrimSpace(recvStderr.String()))
 	}
+	if sendWaitErr != nil {
+		return "", fmt.Errorf("zfs send failed: %w: %s", sendWaitErr, strings.TrimSpace(sendStderr.String()))
+	}
+	replRestoreProps("", destDataset, plan.Restore, send)
 
 	return snapSuffix, nil
 }

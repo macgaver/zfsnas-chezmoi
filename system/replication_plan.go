@@ -54,6 +54,10 @@ type replPlan struct {
 	Kind    string   // Mode blocked: one of ReplConfirm*
 	Destroy []string // destination snapshots that would be deleted
 	Used    int64    // destination data size (Kind not-empty)
+	// Restore: properties set by hand on a destination that had to be
+	// removed before a full send (see replClearDestination); put back on
+	// the received copy by replRestoreProps.
+	Restore [][2]string
 }
 
 // planReplication picks how to send sendSnap ("" = a snapshot not created
@@ -241,11 +245,16 @@ func replPrepare(target, src, dst, sendSnap, lastSnap string, recursive, allowDe
 	p := planReplication(srcSnaps, dest, sendSnap)
 	switch p.Mode {
 	case replFull:
-		if dest.Exists {
-			send(fmt.Sprintf("Destination %s is empty: full send.", dst))
-		} else {
+		if !dest.Exists {
 			send(fmt.Sprintf("Destination %s does not exist yet: full send.", dst))
+			return p, nil
 		}
+		send(fmt.Sprintf("Destination %s is empty: full send.", dst))
+		restore, err := replClearDestination(target, src, dst, send)
+		if err != nil {
+			return replPlan{}, err
+		}
+		p.Restore = restore
 		return p, nil
 	case replUpToDate:
 		send(fmt.Sprintf("@%s is already on the destination: nothing to send.", sendSnap))
@@ -297,5 +306,76 @@ func replPrepare(target, src, dst, sendSnap, lastSnap string, recursive, allowDe
 	default:
 		send("Replacing the destination's contents: full send.")
 	}
-	return replPlan{Mode: replFull}, nil
+	restore, err := replClearDestination(target, src, dst, send)
+	if err != nil {
+		return replPlan{}, err
+	}
+	return replPlan{Mode: replFull, Restore: restore}, nil
+}
+
+// replSourceEncrypted reports whether the source is sent raw (-w). A var so
+// tests need no real dataset.
+var replSourceEncrypted = datasetIsEncrypted
+
+// replKeepOffProps are never copied onto the received dataset: they are
+// fixed at creation (encryption) or belong to the removed one's key.
+var replKeepOffProps = map[string]bool{
+	"encryption": true, "keyformat": true, "keylocation": true, "pbkdf2iters": true,
+}
+
+// replClearDestination removes an existing destination that a full send is
+// about to replace — it is empty, or the user confirmed replacing it — and
+// returns the properties set on it by hand, to put back after the receive.
+//
+// ZFS can overwrite an existing dataset with a full stream (receive -F) only
+// when no encryption is involved: an encrypted destination, or a raw stream
+// from an encrypted source, is refused with "zfs receive -F cannot be used
+// to destroy an encrypted filesystem…" (#211), so a destination created
+// beforehand on an encrypted backup pool failed every first run. Receiving
+// into a name that does not exist works in every case.
+func replClearDestination(target, src, dst string, send func(string)) ([][2]string, error) {
+	out, err := replRunner(target, "get", "-H", "-p", "-o", "value", "encryption,encryptionroot", dst)
+	if err != nil {
+		return nil, fmt.Errorf("check the destination %s: %s", dst, firstLine(out, err))
+	}
+	f := strings.Fields(out)
+	if len(f) >= 2 && f[0] != "off" && f[1] == dst && !replSourceEncrypted(src) {
+		// The received copy would not carry this key (and would be plain
+		// text under an unencrypted parent): never swap it silently.
+		return nil, fmt.Errorf("%s is encrypted with its own key, so ZFS cannot replace it with a copy of the source. Nothing was deleted. Delete %s (or choose a destination name that does not exist yet) and run again: the replication creates it, encrypted like its parent", dst, dst)
+	}
+	out, err = replRunner(target, "get", "-H", "-p", "-s", "local", "-o", "property,value", "all", dst)
+	if err != nil {
+		return nil, fmt.Errorf("read the settings of %s: %s", dst, firstLine(out, err))
+	}
+	var keep [][2]string
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		kv := strings.SplitN(l, "\t", 2)
+		if len(kv) != 2 || replKeepOffProps[kv[0]] {
+			continue
+		}
+		keep = append(keep, [2]string{kv[0], kv[1]})
+	}
+	if out, err := replRunner(target, "destroy", "-r", dst); err != nil {
+		msg := firstLine(out, err)
+		if strings.Contains(msg, "busy") {
+			return nil, fmt.Errorf("%s is in use (a share, a terminal or a program has it open), so it cannot be replaced by a copy of the source: %s. Close what uses it and run again", dst, msg)
+		}
+		return nil, fmt.Errorf("remove the empty destination %s before the full send: %s", dst, msg)
+	}
+	send(fmt.Sprintf("Removed %s so the full copy is received as a new dataset.", dst))
+	return keep, nil
+}
+
+// replRestoreProps puts back, on the received destination, the properties
+// replClearDestination saved. Best effort: a value the new dataset refuses
+// is reported in the log, it does not fail a replication that worked.
+func replRestoreProps(target, dst string, props [][2]string, send func(string)) {
+	for _, kv := range props {
+		if out, err := replRunner(target, "set", kv[0]+"="+kv[1], dst); err != nil {
+			send(fmt.Sprintf("Could not restore %s=%s on %s: %s", kv[0], kv[1], dst, firstLine(out, err)))
+			continue
+		}
+		send(fmt.Sprintf("Restored %s=%s on %s", kv[0], kv[1], dst))
+	}
 }

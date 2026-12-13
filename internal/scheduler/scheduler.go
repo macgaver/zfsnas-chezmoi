@@ -36,18 +36,24 @@ type Policy struct {
 	LastRepSnap   string `json:"last_rep_snap,omitempty"`   // snap suffix of last successful replication
 
 	// Optional remote replication — runs after each successful snapshot.
-	ReplicationEnabled    bool   `json:"replication_enabled,omitempty"`
-	ReplicationHost       string `json:"replication_host,omitempty"`
-	ReplicationUser       string `json:"replication_user,omitempty"`
-	ReplicationDataset    string `json:"replication_dataset,omitempty"`
-	ReplicationRecursive  bool   `json:"replication_recursive,omitempty"`
-	ReplicationCompressed bool   `json:"replication_compressed,omitempty"`
+	ReplicationEnabled   bool   `json:"replication_enabled,omitempty"`
+	ReplicationHost      string `json:"replication_host,omitempty"`
+	ReplicationUser      string `json:"replication_user,omitempty"`
+	ReplicationDataset   string `json:"replication_dataset,omitempty"`
+	ReplicationRecursive bool   `json:"replication_recursive,omitempty"`
+	// ReplicationRetention: snapshots kept on the remote destination (newest
+	// N of this policy's label). 0 = keep everything.
+	ReplicationRetention  int  `json:"replication_retention,omitempty"`
+	ReplicationCompressed bool `json:"replication_compressed,omitempty"`
 
 	// Optional local replication — zfs send | zfs receive within this host.
 	LocalReplEnabled    bool   `json:"local_repl_enabled,omitempty"`
 	LocalReplDataset    string `json:"local_repl_dataset,omitempty"` // destination dataset path
 	LocalReplRecursive  bool   `json:"local_repl_recursive,omitempty"`
 	LocalReplCompressed bool   `json:"local_repl_compressed,omitempty"`
+	// LocalReplRetention: snapshots kept on the destination (newest N of
+	// this policy's label). 0 = keep everything, as before it existed.
+	LocalReplRetention int `json:"local_repl_retention,omitempty"`
 
 	// Local replication run state.
 	LastLocalReplStatus string `json:"last_local_repl_status,omitempty"` // "ok" | "error" | ""

@@ -10722,7 +10722,7 @@ Select the Console tab to load.</pre>
             </select>
           </div>
           <div class="form-group">
-            <label>Retention <span class="text-3 text-xs">(keep last N)</span> <i class="info-tip tip-down" data-tip="Number of automatic snapshots to keep. When a new snapshot is created by the scheduler and the count exceeds this value, the oldest snapshot with the same label prefix is deleted automatically."></i></label>
+            <label>Retention <span class="text-3 text-xs">(keep last N)</span> <i class="info-tip tip-down" data-tip="Number of automatic snapshots to keep on the source dataset. When a new snapshot is created by the scheduler and the count exceeds this value, the oldest snapshot with the same label prefix is deleted automatically. Replication destinations (local and remote) have their own Keep setting."></i></label>
             <input type="number" id="sched-retention" value="7" min="1" max="999">
           </div>
         </div>
@@ -10807,6 +10807,10 @@ Select the Console tab to load.</pre>
           <span style="font-size:12px;color:var(--text-3);">Copies this server's SSH key to the remote and checks it can receive.</span>
         </div>
               </div>
+              <div class="form-group">
+                <label>Keep on destination <span class="text-3 text-xs">(last N, empty = keep all)</span> <i class="info-tip tip-down" data-tip="How many of this policy's snapshots the remote destination keeps. The Retention above applies to the source only, so the remote can keep a longer history (for example 7 on the source, 30 on the backup server). Empty keeps every snapshot it receives. The newest snapshot, which the next replication starts from, is never deleted, and snapshots with other names are left alone."></i></label>
+                <input type="number" id="sched-repl-retention" min="1" max="9999" placeholder="Keep all">
+              </div>
               <div style="display:flex;gap:20px;margin-bottom:12px;">
                 <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">
                   <input type="checkbox" id="sched-repl-recursive" style="width:14px;height:14px;accent-color:var(--accent-2);"> Recursive
@@ -10838,6 +10842,10 @@ Select the Console tab to load.</pre>
                 <label id="sched-local-repl-ds-label">Destination Dataset</label>
                 <select id="sched-local-repl-ds-select" onchange="onSchedLocalReplDsChange()"></select>
                 <input type="text" id="sched-local-repl-ds-custom" placeholder="name" style="display:none;margin-top:8px;">
+              </div>
+              <div class="form-group">
+                <label>Keep on destination <span class="text-3 text-xs">(last N, empty = keep all)</span> <i class="info-tip tip-down" data-tip="How many of this policy's snapshots the destination keeps. The Retention above applies to the source only, so the destination can keep a longer history (for example 7 on the source, 30 on the backup pool). Empty keeps every snapshot it receives. The newest snapshot, which the next replication starts from, is never deleted, and snapshots with other names are left alone."></i></label>
+                <input type="number" id="sched-local-repl-retention" min="1" max="9999" placeholder="Keep all">
               </div>
               <div style="display:flex;gap:20px;margin-bottom:12px;">
                 <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">
@@ -28517,6 +28525,7 @@ function renderSchedules(el, policies) {
       } else {
         const log     = p.last_rep_log   || '';
         const logTip  = log ? esc(log)   : 'No output captured.';
+        const okTip   = esc((log || 'Replication OK') + (p.replication_retention > 0 ? `\nDestination keeps ${p.replication_retention}` : '\nDestination keeps all'));
         const repErr  = p.last_rep_error || '';
         // Short label: first line of error, max 40 chars.
         const shortErr = repErr ? (repErr.split('\n')[0].slice(0, 40) + (repErr.length > 40 ? '…' : '')) : '';
@@ -28526,7 +28535,7 @@ function renderSchedules(el, policies) {
         } else if (p.last_rep_status === 'error') {
           repCell = `<td><span class="sess-tip" style="color:var(--accent-danger);font-size:13px;" data-tip="${logTip}" data-tip-wide="1"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg> Error</span></td>`;
         } else if (p.last_rep_status === 'ok') {
-          repCell = `<td><span class="sess-tip" style="color:var(--accent-3);font-size:13px;" data-tip="${logTip}" data-tip-wide="1"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M20 6 9 17l-5-5"/></svg> OK</span></td>`;
+          repCell = `<td><span class="sess-tip" style="color:var(--accent-3);font-size:13px;" data-tip="${okTip}" data-tip-wide="1"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M20 6 9 17l-5-5"/></svg> OK</span></td>`;
         } else {
           repCell = `<td><span style="color:var(--text-3);font-size:12px;">Never</span></td>`;
         }
@@ -28545,7 +28554,8 @@ function renderSchedules(el, policies) {
         } else if (p.last_local_repl_status === 'error') {
           localRepCell = `<td><span class="sess-tip" style="color:var(--accent-danger);font-size:13px;" data-tip="${errTip}" data-tip-wide="1"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg> Error</span></td>`;
         } else if (p.last_local_repl_status === 'ok') {
-          const snapTip = p.last_local_repl_snap ? esc('Last snap: ' + p.last_local_repl_snap) : 'Local replication OK';
+          const keepTxt = p.local_repl_retention > 0 ? ` · destination keeps ${p.local_repl_retention}` : ' · destination keeps all';
+          const snapTip = esc((p.last_local_repl_snap ? 'Last snap: ' + p.last_local_repl_snap : 'Local replication OK') + keepTxt);
           localRepCell = `<td><span class="sess-tip" style="color:var(--accent-3);font-size:13px;" data-tip="${snapTip}"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M20 6 9 17l-5-5"/></svg> OK</span></td>`;
         } else {
           localRepCell = `<td><span style="color:var(--text-3);font-size:12px;">Never</span></td>`;
@@ -28657,6 +28667,7 @@ function resetSchedReplSection() {
   document.getElementById('sched-repl-user').value              = '';
   document.getElementById('sched-repl-dataset').value           = '';
   document.getElementById('sched-repl-recursive').checked       = false;
+  document.getElementById('sched-repl-retention').value         = '';
   document.getElementById('sched-repl-compressed').checked      = false;
   // Reset local replication section too.
   document.getElementById('sched-local-repl-body').style.display   = 'none';
@@ -28671,6 +28682,7 @@ function resetSchedReplSection() {
   document.getElementById('sched-local-repl-ds-custom').style.display = 'none';
   document.getElementById('sched-local-repl-recursive').checked    = false;
   document.getElementById('sched-local-repl-compressed').checked   = false;
+  document.getElementById('sched-local-repl-retention').value      = '';
 }
 
 function toggleSchedLocalReplSection() {
@@ -28841,6 +28853,7 @@ async function openEditSchedule(i) {
     document.getElementById('sched-repl-il-grp').style.display    = '';
     document.getElementById('sched-repl-custom-grp').style.display = 'none';
     document.getElementById('sched-repl-recursive').checked  = !!p.replication_recursive;
+    document.getElementById('sched-repl-retention').value    = p.replication_retention > 0 ? p.replication_retention : '';
     document.getElementById('sched-repl-compressed').checked = !!p.replication_compressed;
   }
   loadSchedDatasets(p.dataset);
@@ -28854,6 +28867,7 @@ async function openEditSchedule(i) {
     document.getElementById('sched-local-repl-fields').style.display = '';
     document.getElementById('sched-local-repl-recursive').checked    = !!p.local_repl_recursive;
     document.getElementById('sched-local-repl-compressed').checked   = !!p.local_repl_compressed;
+    document.getElementById('sched-local-repl-retention').value      = p.local_repl_retention > 0 ? p.local_repl_retention : '';
     // Find pool from dataset path prefix.
     await loadSchedLocalReplPools();
     const poolOpts = Array.from(document.getElementById('sched-local-repl-pool').options).map(o => o.value);
@@ -28981,11 +28995,13 @@ async function submitSchedule(e) {
     replication_user:       replEnabled ? _replGetHostUser('sched-repl').user : '',
     replication_dataset:    replEnabled ? _replGetDest('sched-repl') : '',
     replication_recursive:  replEnabled ? document.getElementById('sched-repl-recursive').checked : false,
+    replication_retention:  replEnabled ? Math.max(0, parseInt(document.getElementById('sched-repl-retention').value) || 0) : 0,
     replication_compressed: replEnabled ? document.getElementById('sched-repl-compressed').checked : false,
     local_repl_enabled:     localReplEnabled,
     local_repl_dataset:     localReplDest,
     local_repl_recursive:   localReplEnabled ? document.getElementById('sched-local-repl-recursive').checked : false,
     local_repl_compressed:  localReplEnabled ? document.getElementById('sched-local-repl-compressed').checked : false,
+    local_repl_retention:   localReplEnabled ? Math.max(0, parseInt(document.getElementById('sched-local-repl-retention').value) || 0) : 0,
   };
   if (replEnabled && (!body.replication_host || !body.replication_dataset)) {
     alertEl.textContent = 'Remote Replication requires a target, and destination dataset.';
