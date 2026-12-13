@@ -17620,12 +17620,15 @@ async function submitEditUser() {
   }
   // A partly-applied save (e.g. SSH could not be enabled because no password
   // was given) must not read as a clean success.
+  // Kept open in that case so the warning stays readable; a clean save
+  // closes the dialog and confirms on the page (issue #212: the dialog used
+  // to stay open over the list with only an in-dialog "Changes saved.").
   if (data.warning) {
     alertEl.textContent = 'Saved, but ' + data.warning;
     alertEl.classList.remove('hidden');
   } else {
-    okEl.textContent = 'Changes saved.';
-    okEl.classList.remove('hidden');
+    closeEditUser();
+    showToast(isAdmin ? 'User saved' : 'Password changed', 'success');
   }
   loadUsers();
 }
@@ -17664,8 +17667,9 @@ async function submitSMBPassword(e) {
     alertEl.textContent = data.error || 'Failed to set SMB password.';
     alertEl.classList.remove('hidden');
   } else {
-    okEl.innerHTML = `<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M20 6 9 17l-5-5"/></svg> ${esc(data.message)}`;
-    okEl.classList.remove('hidden');
+    // Close and confirm on the page, like every other save (issue #212).
+    closeSMBPasswordModal();
+    showToast('SMB password set for ' + smbPwUsername, 'success');
   }
 }
 
