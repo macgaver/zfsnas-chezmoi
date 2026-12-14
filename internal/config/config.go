@@ -465,6 +465,7 @@ type AppConfig struct {
 	InterlinkRelayMode       bool                     `json:"interlink_relay_mode,omitempty"`       // global relay mode: proxy API calls through local server
 	LXDMetricsEnabled        bool                     `json:"lxd_metrics_enabled,omitempty"`        // turns on LXD's Prometheus endpoint on 127.0.0.1:9101 + portal scraper for VM/container Monitor tabs (v6.4.28)
 	WebSession               WebSessionPolicy         `json:"web_session,omitempty"`                // browser session lifetime policy (default 24h vs sliding inactivity timeout)
+	NICPinReminderOff        bool                     `json:"nic_pin_reminder_off,omitempty"`       // v6.12.14: admin hid the "interface names not pinned" live alert
 	LXDSnapshotPolicies      []LXDSnapshotPolicy      `json:"lxd_snapshot_policies,omitempty"`      // v6.5.19 — per-instance scheduled snapshots
 	ComposeUpdatePolicies    []ComposeUpdatePolicy    `json:"compose_update_policies,omitempty"`    // per-stack scheduled auto-updates
 	LXDBackupPolicies        []LXDBackupPolicy        `json:"lxd_backup_policies,omitempty"`        // v6.5.19 — per-instance scheduled syncoid backups

@@ -40,6 +40,10 @@ dir  system/root-ssh                    /root/.ssh
 # /etc/netplan is intentionally NOT persisted: the appliance ships ifupdown
 # (see chroot-setup.sh) and netplan is purged from the image.
 dir  system/network                     /etc/network
+# Pinned network interface names (Settings > General, v6.12.14): one udev
+# rules file. Bound before the real root's udev names the cards, so a pin
+# survives reboots and PCI changes. Rewritten in place (tee), never removed.
+file system/udev/70-znas-nic-names.rules /etc/udev/rules.d/70-znas-nic-names.rules
 file system/fstab                       /etc/fstab
 dir  system/zfs                         /etc/zfs
 dir  system/samba                       /etc/samba

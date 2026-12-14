@@ -59,6 +59,7 @@ const (
 	ActionHostBridgeEdit = "host_bridge_edit"
 	// Renaming the server from Settings → General.
 	ActionHostnameChange = "hostname_change"
+	ActionNICNamesChange = "nic_names_change"
 	// SDN / Firewall (spec-sdn-firewall).
 	ActionSDNEnable      = "sdn_enable"
 	ActionSDNDisable     = "sdn_disable"

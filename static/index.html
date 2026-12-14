@@ -859,7 +859,7 @@
     </div>
 
     <div class="sidebar-section">System</div>
-    <button class="nav-item" onclick="showPage('settings')"  id="nav-settings"> <span class="nav-icon" data-icon="settings"></span><span class="nav-label"> Settings</span></button>
+    <button class="nav-item" onclick="showPage('settings')"  id="nav-settings"> <span class="nav-icon" data-icon="settings"></span><span class="nav-label"> Settings</span><span id="nav-settings-dot" class="nav-dot" style="display:none;width:8px;height:8px;border-radius:50%;background:#f0b429;margin-left:auto;flex-shrink:0;box-shadow:0 0 4px rgba(240,180,41,0.6);"></span></button>
     <button class="nav-item" onclick="showPage('prereqs')"   id="nav-prereqs">  <span class="nav-icon" data-icon="wrench"></span><span class="nav-label"> Requisites</span><span id="prereq-alert-dot" class="nav-dot" style="display:none;width:8px;height:8px;border-radius:50%;background:#f0b429;margin-left:auto;flex-shrink:0;box-shadow:0 0 4px rgba(240,180,41,0.6);"></span></button>
     <button class="nav-item" onclick="showPage('updates')"   id="nav-updates">  <span class="nav-icon" data-icon="cpu"></span><span class="nav-label"> Platform</span><span id="nav-updates-dot" class="nav-dot" style="display:none;width:8px;height:8px;border-radius:50%;background:#f0b429;margin-left:auto;flex-shrink:0;box-shadow:0 0 4px rgba(240,180,41,0.6);"></span></button>
     <button class="nav-item" onclick="toggleTermPanel()" oncontextmenu="_showNavTermModeMenu(event); return false;" title="Click to open · right-click to choose where" id="nav-terminal"> <span class="nav-icon" data-icon="terminal"></span><span class="nav-label"> Terminal</span><span id="nav-term-badge" style="display:none;margin-left:6px;padding:1px 6px;border-radius:10px;background:#15803d;color:#dcfce7;font-size:10px;font-weight:700;line-height:1;">0</span></button>
@@ -6513,7 +6513,7 @@ Select the Console tab to load.</pre>
 
         <!-- Settings Tab Bar -->
         <div class="settings-tab-bar">
-          <button class="settings-tab active" id="stab-general" onclick="switchSettingsTab('general')">General</button>
+          <button class="settings-tab active" id="stab-general" onclick="switchSettingsTab('general')">General<span id="stab-general-dot" title="Something on this tab needs attention" style="display:none;width:7px;height:7px;border-radius:50%;background:#f0b429;box-shadow:0 0 4px rgba(240,180,41,0.6);margin-left:6px;vertical-align:middle;"></span></button>
           <button class="settings-tab" id="stab-users" onclick="switchSettingsTab('users')">Users</button>
           <button class="settings-tab" id="stab-notifications" onclick="switchSettingsTab('notifications')">Notifications</button>
           <button class="settings-tab" id="stab-security" onclick="switchSettingsTab('security')">Security</button>
@@ -6603,6 +6603,16 @@ Select the Console tab to load.</pre>
             <input type="text" id="settings-hostname" class="input" maxlength="63" placeholder="nas" style="max-width:320px;font-family:'SF Mono',monospace;">
           </div>
           <button class="btn btn-primary btn-sm" id="hostname-apply-btn" onclick="applyHostname()" style="margin-top:8px;">Apply</button>
+        </div>
+
+        <!-- ── Network Interface Names (pinned to the hardware MAC) ── -->
+        <div class="card" id="card-nic-names">
+          <h3 style="margin-bottom:4px;">Network Interface Names
+            <i class="info-tip tip-down" style="margin-left:6px;" data-tip="Linux names a network card after its PCI slot (enp5s0f0 = bus 5, slot 0, function 0). Adding or removing a PCI device, such as a GPU or a disk controller, can renumber the slots, and the card comes back under a new name: bridges, VLANs and VM networks that use the old name then silently lose the network.&#10;&#10;Pinning ties each card's current name to its hardware MAC address, so the name stays the same whatever happens to the PCI layout. Nothing else changes: the names you already use are kept.&#10;&#10;Pin every card: an unpinned card could otherwise take a pinned card's name after a PCI change.&#10;&#10;Applies at the next boot. On a server, the boot image is refreshed automatically."></i>
+          </h3>
+          <p style="color:var(--text-3);font-size:13px;margin-bottom:16px;">Keep each network card's name when PCI devices are added or removed.</p>
+          <div id="nicnames-msg" class="alert hidden"></div>
+          <div id="nicnames-body"><div class="text-3" style="font-size:13px;">Loading…</div></div>
         </div>
 
         <!-- ── Backup & Migration (.znasbak) ── -->
@@ -16642,6 +16652,7 @@ function _renderLiveAlertsTab() {
     const color = a.severity === 'danger' ? '#ff453a' : '#f0b429';
     const icon  = a.severity === 'danger' ? '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em;color:#ff453a"><circle cx="12" cy="12" r="8" fill="currentColor" stroke="none"/></svg>' : '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em;color:#f0b429"><circle cx="12" cy="12" r="8" fill="currentColor" stroke="none"/></svg>';
     let nav = '';
+    if (!a.onclick && a.id === 'nic-names-unpinned') a = { ...a, onclick: 'goToNICNames()' };
     if (a.onclick)     nav = ` onclick="${esc(a.onclick)};switchAbTab('events')" style="cursor:pointer;"`;
     else if (a.page)   nav = ` onclick="showPage('${esc(a.page)}');switchAbTab('events')" style="cursor:pointer;"`;
     // Inline hostname chip — only in aggregate mode, matching the
@@ -18645,6 +18656,7 @@ async function loadSettings() {
   } catch {}
   loadTimezone();
   loadHostname();
+  loadNICNames();
   loadTreeMapScheduleSettings();
   loadNTPStatus();
   { // export/import are admin-only endpoints
@@ -18864,6 +18876,181 @@ async function saveTimezone() {
   if (!resp.ok) {
     alertEl.textContent = data.error || 'Failed to set timezone.';
     alertEl.classList.remove('hidden');
+  }
+}
+
+// ── Network Interface Names (General tab card) ─────────────────────────────
+let _nicNames = null;
+
+// Yellow markers on the Settings menu entry and its General tab while
+// something there needs the admin (today: network cards not pinned).
+function _setSettingsAttention(on) {
+  const nav = document.getElementById('nav-settings-dot');
+  if (nav) nav.style.display = on ? 'block' : 'none';
+  const tab = document.getElementById('stab-general-dot');
+  if (tab) tab.style.display = on ? 'inline-block' : 'none';
+}
+
+// Live alert click: open Settings > General and bring the card into view.
+function goToNICNames() {
+  showPage('settings');
+  switchSettingsTab('general');
+  setTimeout(() => {
+    const card = document.getElementById('card-nic-names');
+    if (!card) return;
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card.style.transition = 'box-shadow 0.3s';
+    card.style.boxShadow = '0 0 0 2px #f0b429';
+    setTimeout(() => { card.style.boxShadow = ''; }, 2500);
+  }, 150);
+}
+async function loadNICNames() {
+  const body = document.getElementById('nicnames-body');
+  if (!body) return;
+  try {
+    const r = await fetch('/api/settings/nic-names');
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    _nicNames = d;
+    _renderNICNames();
+  } catch (e) {
+    body.innerHTML = `<div class="alert alert-error">Could not read the network cards: ${esc(e.message)}</div>`;
+  }
+}
+
+function _nicNamesMsg(text, isErr) {
+  const el = document.getElementById('nicnames-msg');
+  if (!el) return;
+  if (!text) { el.classList.add('hidden'); return; }
+  el.textContent = text;
+  el.className = 'alert ' + (isErr ? 'alert-error' : 'alert-success');
+}
+
+function _renderNICNames() {
+  const d = _nicNames, body = document.getElementById('nicnames-body');
+  if (!d || !body) return;
+  const canEdit = currentUser && (currentUser.role === 'admin' || (currentUser.standard_perms && currentUser.standard_perms.edit_settings));
+  const blocked = d.appliance && !d.persisted;
+  const ok = '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M20 6 9 17l-5-5"/></svg>';
+  const rows = (d.nics || []).map(n => {
+    let status, action = '';
+    if (n.note) {
+      status = `<span class="text-3">Cannot be pinned (${esc(n.note)})</span>`;
+    } else if (n.pinned) {
+      status = `<span style="color:var(--accent-3);">${ok} Pinned</span>`;
+      if (canEdit && !blocked) action = `<button class="btn btn-ghost btn-sm" onclick="unpinNICName('${esc(n.mac)}','${esc(n.name)}')">Unpin</button>`;
+    } else {
+      status = n.pin_name
+        ? `<span class="sess-tip" style="color:var(--accent-warn);" data-tip="${esc('This card is pinned as ' + n.pin_name + ' but is named ' + n.name + ' now. The pinned name applies at the next boot.')}">Pinned as ${esc(n.pin_name)}</span>`
+        : `<span style="color:var(--accent-warn);">Not pinned</span>`;
+      if (canEdit && !blocked) action = `<button class="btn btn-ghost btn-sm" onclick="pinNICNames(['${esc(n.name)}'])">Pin</button>`;
+    }
+    const hw = [n.driver, n.pci].filter(Boolean).join(' · ');
+    return `<tr><td style="font-family:'SF Mono',monospace;">${esc(n.name)}</td>
+      <td style="font-family:'SF Mono',monospace;font-size:12px;">${esc(n.mac)}</td>
+      <td class="text-3" style="font-size:12px;">${esc(hw)}</td>
+      <td style="font-size:12px;">${esc(n.state || '')}</td>
+      <td style="font-size:13px;">${status}</td>
+      <td style="text-align:right;">${action}</td></tr>`;
+  }).join('');
+  const gone = (d.pins || []).filter(p => !p.present);
+  const goneRows = gone.map(p => `<tr><td style="font-family:'SF Mono',monospace;">${esc(p.name)}</td>
+      <td style="font-family:'SF Mono',monospace;font-size:12px;">${esc(p.mac)}</td>
+      <td class="text-3" style="font-size:12px;" colspan="2">card not present</td>
+      <td style="font-size:13px;" class="text-3">Pinned</td>
+      <td style="text-align:right;">${canEdit && !blocked ? `<button class="btn btn-ghost btn-sm" onclick="unpinNICName('${esc(p.mac)}','${esc(p.name)}')">Remove</button>` : ''}</td></tr>`).join('');
+  let html = '';
+  if (blocked) {
+    html += `<div class="alert alert-error" style="margin-bottom:12px;">This appliance image cannot keep pinned names across reboots. Upgrade the image in Settings &gt; Platform, then pin the cards.</div>`;
+  }
+  if (!blocked && d.unpinned > 0) {
+    html += `<div class="alert" style="margin-bottom:12px;background:rgba(240,180,41,0.12);border:1px solid rgba(240,180,41,0.35);color:#f0b429;font-size:13px;">${d.unpinned === 1 ? '1 card is' : d.unpinned + ' cards are'} not pinned: adding or removing a PCI device could rename ${d.unpinned === 1 ? 'it' : 'them'} and cut the network of the bridges and VMs that use ${d.unpinned === 1 ? 'it' : 'them'}.${canEdit ? ' Click <b>Pin all</b> to keep the current names.' : ' An administrator can pin them here.'}</div>`;
+  }
+  html += `<table class="data-table" style="margin-bottom:12px;"><thead><tr><th>Interface</th><th>Hardware MAC</th><th>Card</th><th>State</th><th>Name</th><th></th></tr></thead><tbody>${rows}${goneRows}</tbody></table>`;
+  const foot = [];
+  if (canEdit && !blocked && d.unpinned > 0) {
+    foot.push(`<button class="btn btn-primary btn-sm" onclick="pinNICNames([])">Pin all (${d.unpinned})</button>`);
+  }
+  const bi = d.boot_image || {};
+  if (bi.state === 'running') foot.push('<span class="text-3" style="font-size:12px;"><span class="spinner"></span> Updating the boot image… wait for it to finish before rebooting.</span>');
+  else if (bi.state === 'error') foot.push(`<span style="font-size:12px;color:var(--accent-danger);">Boot image update failed: ${esc(bi.error || '')}. Until it succeeds, the previous names stay in force at boot.</span>` +
+    (canEdit ? ` <button class="btn btn-ghost btn-sm" onclick="retryNICBootImage()">Retry</button>` : ''));
+  else if (bi.state === 'ok') foot.push('<span class="text-3" style="font-size:12px;">Boot image updated. Changes apply at the next boot.</span>');
+  else if (bi.state === 'skipped') foot.push('<span class="text-3" style="font-size:12px;">Pinned names apply at the next boot.</span>');
+  html += `<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">${foot.join('')}</div>`;
+  if (canEdit) {
+    html += `<label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:14px;cursor:pointer;">
+      <input type="checkbox" id="nicnames-reminder" ${d.reminder_off ? '' : 'checked'} onchange="setNICPinReminder(!this.checked)" style="width:14px;height:14px;accent-color:var(--accent-2);">
+      Show a live alert while a card is not pinned</label>`;
+  }
+  body.innerHTML = html;
+  _setSettingsAttention(!!(currentUser && currentUser.role === 'admin' && !blocked && !d.reminder_off && d.unpinned > 0));
+  if (bi.state === 'running') setTimeout(() => { if (document.getElementById('nicnames-body')) loadNICNames(); }, 5000);
+}
+
+async function pinNICNames(names) {
+  _nicNamesMsg('');
+  try {
+    const r = await fetch('/api/settings/nic-names/pin', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ names }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    _nicNames = d;
+    _renderNICNames();
+    showToast(names.length ? names.join(', ') + ' pinned' : 'Network interface names pinned', 'success');
+    updateServiceNavDots();
+  } catch (e) {
+    _nicNamesMsg('Pin failed: ' + e.message, true);
+  }
+}
+
+function unpinNICName(mac, name) {
+  showConfirm({
+    title: 'Unpin ' + name + '?',
+    body: `<div><strong>${esc(name)}</strong> (${esc(mac)}) goes back to its slot-based name, which can change when a PCI device is added or removed. Bridges, VLANs and VM networks that use it would then lose the network.</div>`,
+    confirmText: 'Unpin', danger: true,
+    onConfirm: async () => {
+      _nicNamesMsg('');
+      try {
+        const r = await fetch('/api/settings/nic-names/unpin', {
+          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ macs: [mac] }),
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || r.statusText);
+        _nicNames = d;
+        _renderNICNames();
+        showToast(name + ' unpinned', 'success');
+        updateServiceNavDots();
+      } catch (e) {
+        _nicNamesMsg('Unpin failed: ' + e.message, true);
+      }
+    },
+  });
+}
+
+async function retryNICBootImage() {
+  try {
+    const r = await fetch('/api/settings/nic-names/boot-image', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    _nicNames = d;
+    _renderNICNames();
+  } catch (e) {
+    _nicNamesMsg('Retry failed: ' + e.message, true);
+  }
+}
+
+async function setNICPinReminder(off) {
+  try {
+    const r = await fetch('/api/settings/nic-names/reminder', {
+      method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ off }),
+    });
+    if (!r.ok) throw new Error((await r.json()).error || r.statusText);
+    if (_nicNames) _nicNames.reminder_off = off;
+    updateServiceNavDots();
+  } catch (e) {
+    _nicNamesMsg('Could not save: ' + e.message, true);
   }
 }
 
@@ -21327,13 +21514,17 @@ async function updateServiceNavDots() {
     else _clearLiveAlert('nfs-service');
     if (iscsiDown)  _setLiveAlert('iscsi-service', { severity: 'danger', label: 'iSCSI service is down', message: '', onclick: 'navISCSI()' });
     else _clearLiveAlert('iscsi-service');
-    // Web Proxy (system service): derived server-side, mirrored here.
-    if (window._wpEnabled) {
-      const lr = await fetch('/api/live-alerts');
-      const wp = lr.ok ? ((await lr.json()) || []).find(a => a.id === 'webproxy-service') : null;
-      if (wp) _setLiveAlert('webproxy-service', { severity: wp.severity, label: wp.label, message: wp.message || '', page: wp.page });
-      else _clearLiveAlert('webproxy-service');
-    } else _clearLiveAlert('webproxy-service');
+    // Derived server-side, mirrored here: Web Proxy service, and network
+    // cards a PCI change could still rename (admins only: they can pin).
+    const lr = await fetch('/api/live-alerts');
+    const srv = lr.ok ? ((await lr.json()) || []) : [];
+    const wp = window._wpEnabled ? srv.find(a => a.id === 'webproxy-service') : null;
+    if (wp) _setLiveAlert('webproxy-service', { severity: wp.severity, label: wp.label, message: wp.message || '', page: wp.page });
+    else _clearLiveAlert('webproxy-service');
+    const nic = currentUser && currentUser.role === 'admin' ? srv.find(a => a.id === 'nic-names-unpinned') : null;
+    if (nic) _setLiveAlert('nic-names-unpinned', { severity: nic.severity, label: nic.label, message: nic.message || '', onclick: 'goToNICNames()' });
+    else _clearLiveAlert('nic-names-unpinned');
+    _setSettingsAttention(!!nic);
   } catch (_) {}
 }
 

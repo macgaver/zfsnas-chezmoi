@@ -36,6 +36,9 @@ func SetLXDAvailable(v bool) {
 	lxdAvailableMu.Unlock()
 }
 
+// IsLXDAvailable reports whether Incus answered (for main's background jobs).
+func IsLXDAvailable() bool { return isLXDAvailable() }
+
 func isLXDAvailable() bool {
 	lxdAvailableMu.RLock()
 	defer lxdAvailableMu.RUnlock()

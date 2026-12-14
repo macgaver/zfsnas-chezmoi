@@ -105,6 +105,9 @@ func deriveLiveAlerts(appCfg *config.AppConfig) []LiveAlert {
 	// Always shown, whatever the notification settings.
 	alerts = append(alerts, storageUsageLiveAlerts(pools, listPoolDatasets(pools), hostname)...)
 
+	// --- Network interface names that a PCI change can still rename ---
+	alerts = append(alerts, nicPinLiveAlert(appCfg, hostname)...)
+
 	// --- SMB service down (only when shares exist) ---
 	if shares, _ := system.ListSMBShares(appCfg.ConfigDir); len(shares) > 0 {
 		if system.SambaStatus() == "inactive" {

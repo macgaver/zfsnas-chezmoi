@@ -424,6 +424,8 @@ func main() {
 	// ===== InterLink peer connectivity watcher (5-min ping + down/up alerts) =====
 	handlers.StartInterlinkWatcher(appCfg)
 	handlers.StartInterlinkStatusWarmup(appCfg)
+	// Put a VLAN uplink back in its Incus bridge when the boot race left it out.
+	system.StartBridgeUplinkHealer(handlers.IsLXDAvailable)
 	handlers.StartInstanceDiskWatcher()
 
 	// ===== Auto-load encryption keys for encrypted pools =====
@@ -643,6 +645,7 @@ func main() {
 	ip := localIP()
 	if len(users) == 0 {
 		log.Println("No users found — first-run setup required.")
+		go handlers.AutoPinNICNamesOnFirstRun()
 		log.Printf("Open https://%s:%d/setup in your browser.", ip, appCfg.Port)
 	} else {
 		log.Printf("Loaded %d user(s).", len(users))

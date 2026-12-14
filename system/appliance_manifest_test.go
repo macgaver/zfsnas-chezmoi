@@ -78,6 +78,7 @@ func TestPersistManifestCoversRuntimeWrites(t *testing.T) {
 		// image and /etc/netplan is deliberately not persisted, so the portal's
 		// static-IP and bridge code writes /etc/network/interfaces.
 		"/etc/network/interfaces",
+		NICNamesRulesPath,      // pinned network interface names
 		"/etc/fstab",           // mergerfs / mounts
 		"/etc/zfs/zpool.cache", // pool auto-import
 		"/etc/samba/smb.conf",  // SMB shares

@@ -508,6 +508,16 @@ func NewRouter(staticFS fs.FS, readFile func(string) ([]byte, error), appCfg *co
 		RequireAuth(http.HandlerFunc(HandleGetHostname))).Methods("GET")
 	r.Handle("/api/settings/hostname",
 		RequireAuth(RequirePermission("edit_settings")(http.HandlerFunc(HandleSetHostname)))).Methods("PUT")
+	r.Handle("/api/settings/nic-names",
+		RequireAuth(HandleNICNames(appCfg))).Methods("GET")
+	r.Handle("/api/settings/nic-names/pin",
+		RequireAuth(RequirePermission("edit_settings")(HandlePinNICNames(appCfg)))).Methods("POST")
+	r.Handle("/api/settings/nic-names/unpin",
+		RequireAuth(RequirePermission("edit_settings")(HandleUnpinNICNames(appCfg)))).Methods("POST")
+	r.Handle("/api/settings/nic-names/boot-image",
+		RequireAuth(RequirePermission("edit_settings")(HandleNICNamesBootImage(appCfg)))).Methods("POST")
+	r.Handle("/api/settings/nic-names/reminder",
+		RequireAuth(RequirePermission("edit_settings")(HandleNICPinReminder(appCfg)))).Methods("PUT")
 	r.Handle("/api/settings/timezone",
 		RequireAuth(http.HandlerFunc(HandleGetTimezone))).Methods("GET")
 	r.Handle("/api/settings/timezone",

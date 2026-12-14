@@ -423,6 +423,10 @@ func widenWildcardsForSudoRS(s string) string {
 		// ZFSNAS_SDN (v6.10.29) — the WireGuard key files are root-only 0600;
 		// their name is built in Go from a validated interface id.
 		{"/usr/bin/cat /etc/wireguard/*", "/usr/bin/cat *"},
+		// ZFSNAS_INCUSNET (v6.12.14) — the bridge-uplink self-heal; both
+		// interface names are taken from Incus's own network config.
+		{"/usr/sbin/ip link set * master *", "/usr/sbin/ip link set *"},
+		{"/usr/sbin/ip link set * up", "/usr/sbin/ip link set *"},
 	}
 	for _, r := range repls {
 		s = strings.Replace(s, r[0], r[1], 1)
@@ -1120,78 +1124,83 @@ var sudoersExplanations = map[string]string{
 	"/usr/bin/systemctl daemon-reload": "Reloads systemd unit files after writing the zfsnas service file.",
 	"/usr/bin/systemctl enable zfsnas": "Enables the ZNAS portal to start automatically at boot.",
 
-	"/usr/sbin/zpool *":                                        "All ZFS pool operations: create, import, export, scrub, status, offline/online (v1.0.0+). Covers Pool Fixer Wizard clear/replace actions (v6.3.21+).",
-	"/usr/sbin/zfs *":                                          "All ZFS dataset operations: create, destroy, set, get, snapshot, rollback, load-key/unload-key (encryption v5.0.0+), send/recv (replication v6.1.0+), allow (delegation v6.3.26+).",
-	"/usr/sbin/smartctl *":                                     "SMART disk health data for SAS/SATA drives. Required for the Disk Health and SMART detail pages.",
-	"/usr/bin/nvme smart-log -o json *":                        "NVMe drive health and temperature data (v3.0.0+).",
-	"/usr/sbin/dmidecode *":                                    "Reads DMI/SMBIOS firmware tables for motherboard, BIOS, and per-DIMM memory details (v6.5.3+ SysInfo popup).",
-	"/usr/bin/journalctl -k *":                                 "Reads the kernel ring buffer (read-only) so the VMs & Containers state watcher can attribute a Running→Stopped transition to a kernel OOM-kill (v6.5.3+, virtualization-only).",
-	"/usr/bin/journalctl --since=*":                            "Reads the systemd journal (read-only) so the VMs & Containers state watcher can attribute a Running→Stopped transition to a kernel OOM-kill (v6.5.3+, virtualization-only).",
-	"/usr/bin/journalctl *":                                    "Read-only access to the systemd journal for the Log Viewer screen (Activity & Events → journal tabs). Runs `journalctl` with -n / -p / --since / -u / -k filters to display the kernel ring buffer and service logs from the portal. journalctl is read-only and never modifies system state.",
-	"/usr/bin/cat /proc/*/smaps_rollup":                        "Reads /proc/<pid>/smaps_rollup so the MEM topbar gauge can show complete swap usage (incl. shmem) for QEMU/KVM workers — VmSwap in /proc/<pid>/status only counts anonymous private swap (v6.5.3+).",
-	"/usr/bin/mount -t cifs *":                                 "Mounts a remote SMB/Windows share under /mnt/zfsnas-ext for the Protect → Filesystem rsync feature (browsing + sync jobs). Credentials are read from a root-only file, never from the command line.",
-	"/usr/bin/mount -t nfs *":                                  "Mounts a remote NFS export under /mnt/zfsnas-ext for the Protect → Filesystem rsync feature (browsing + sync jobs).",
-	"/usr/bin/sshfs *":                                         "Mounts a remote SSH/SFTP location under /mnt/zfsnas-ext for the Protect → Filesystem rsync feature (browsing + sync jobs).",
-	"/usr/bin/curlftpfs *":                                     "Mounts a remote FTP server under /mnt/zfsnas-ext for the Protect → Filesystem rsync feature (browsing + sync jobs).",
-	"/usr/bin/umount /mnt/zfsnas-ext/*":                        "Unmounts external storages of the Filesystem rsync feature — on-demand mounts are detached automatically after ~15 minutes idle. Path-scoped to the feature's mount directory.",
-	"/usr/bin/rmdir /mnt/zfsnas-ext/*":                         "Removes empty external-storage mountpoint directories (connection-test probes). Path-scoped to the feature's mount directory.",
-	"/usr/bin/rsync *":                                         "Runs the actual file synchronization between local datasets and a mounted external storage (Protect → Filesystem rsync), and performs File Browser copy/move of large files and folders — rsync is what supplies the live progress percentage, transfer speed and ETA shown in the progress popup. Needs root so file ownership and permissions are preserved on both sides.",
-	"/usr/bin/kill *":                                          "Stops or pauses a running rsync synchronization (user Stop button, daily time-window enforcement) and terminates a File Browser copy/move the user cancels. Those processes run as root, so terminating them needs root too.",
-	"/usr/bin/apt-get *":                                       "Package installation and OS updates. Used by the Prerequisites tab and the Settings > OS Updates page.",
-	"/usr/bin/env DEBIAN_FRONTEND=noninteractive apt-get *":    "OS package upgrade with debconf forced non-interactive (suppresses the 'unable to initialize frontend' warnings on the unattended Auto Update). Used by Settings > OS Updates.",
-	"/usr/bin/tee /etc/apt/apt.conf.d/20auto-upgrades":         "Turns the OS automatic-background-upgrade service (unattended-upgrades) on or off from the OS Packages card. Writes the same apt periodic config that `dpkg-reconfigure unattended-upgrades` manages (v6.6.27+).",
-	"/usr/bin/tee /etc/samba/smb.conf":                         "Writes the Samba configuration file when a share is created, edited, or deleted.",
-	"/usr/bin/tee /etc/exports":                                "Writes the NFS export table; exportfs -ra is called immediately after to apply the change.",
-	"/usr/bin/tee /etc/systemd/system/zfsnas.service":          "Writes the systemd unit file when the portal registers itself as a system service.",
-	"/usr/bin/tee /etc/modprobe.d/zfs.conf":                    "Persists ARC size limits across reboots (v6.3.22+).",
-	"/usr/bin/tee /sys/module/zfs/parameters/zfs_arc_max":      "Applies a new ARC maximum immediately via the ZFS sysfs interface without requiring a reboot.",
-	"/usr/bin/tee /proc/sys/vm/swappiness":                     "Memory Swapping (v6.8.7+): applies vm.swappiness immediately. Low values keep VM guest memory resident instead of paging it to disk.",
-	"/usr/bin/tee /etc/sysctl.d/60-zfsnas-swappiness.conf":     "Memory Swapping (v6.8.7+): persists vm.swappiness across reboots via a sysctl drop-in. Fixed path; no wildcard.",
-	"/usr/bin/tee /sys/module/zfs/parameters/zfs_arc_min":      "Applies a new ARC minimum immediately via the ZFS sysfs interface without requiring a reboot.",
-	"/usr/bin/tee /etc/sudoers.d/zfsnas":                       "Lets the portal write its own sudoers file when using the Sudoers Hardening feature. Required so in-app changes continue to work after sudo is restricted.",
-	"/usr/bin/cat /etc/sudoers.d/zfsnas":                       "Lets the portal read its own sudoers file so the Sudoers Review diff is always accurate and detects manual edits (v6.3.32+).",
-	"/usr/bin/chmod 0440 /etc/sudoers.d/zfsnas":                "Sets the correct sudoers file permissions (0440) after each write. Required when the file is newly created — sudo tee inherits the process umask and may produce 0644; this corrects it to the recommended 0440.",
-	"/usr/sbin/useradd *":                                      "Creates the Linux account for a new portal user. Wildcards required for optional --uid/--gid/--no-user-group flags (v3.0.0+).",
-	"/usr/sbin/usermod -aG sambashare *":                       "Adds a user to the sambashare group for SMB access.",
-	"/usr/sbin/userdel -f *":                                   "Deletes a portal user's Linux account (force flag covers locked accounts).",
-	"/usr/sbin/groupadd *":                                     "Creates a Linux group. Used when creating users with a custom primary group (v3.0.0+).",
-	"/usr/sbin/groupdel *":                                     "Removes a Linux group when deleting the last user that owned it.",
-	"/usr/bin/gpasswd *":                                       "Manages Linux group membership; used during user deletion to remove users from the sambashare group (and other group-management operations).",
-	"/usr/bin/smbpasswd *":                                     "Sets or removes the Samba password for a user.",
-	"/usr/bin/pdbedit -L -w":                                   "Configuration backup: reads the SMB password hashes of portal users so they move to the new server.",
-	"/usr/bin/pdbedit -i smbpasswd\\:/dev/stdin -e tdbsam":     "Configuration import: loads the SMB password hashes from a backup, fed on stdin from an already-unlinked private file (nothing readable at a path).",
-	"/usr/bin/getent shadow *":                                 "Configuration backup: reads the Linux password hash of a portal user with SSH login, so it keeps working after a migration.",
-	"/usr/bin/smbstatus -S":                                    "Lists active SMB sessions per share (v6.1.0+).",
-	"/usr/bin/chgrp sambashare *":                              "Sets group ownership of a share directory to sambashare (v6.3.27+).",
-	"/usr/sbin/exportfs -ra":                                   "Reloads all NFS exports after the export table is updated.",
-	"/usr/bin/timedatectl set-timezone *":                      "Sets the system timezone from the Settings > System page.",
-	"/usr/bin/tee /etc/hostname":                               "Writes the server name chosen in Settings > General, so it survives a reboot. Fixed destination; the name itself is validated in-process and piped in, so no argument wildcard is granted.",
-	"/usr/bin/tee /etc/hosts":                                  "Updates the loopback entry that names this host after a rename — without it every call that resolves the machine's own name (sudo, Samba) stalls or warns.",
-	"/usr/bin/hostname -F /etc/hostname":                       "Applies the new server name to the running kernel, read from the file written just above. Takes no user-controlled argument by design.",
-	"/usr/sbin/shutdown *":                                     "Allows scheduled shutdown/reboot from the power menu and from the UPS shutdown watcher.",
-	"/usr/sbin/modprobe zfs":                                   "Loads the ZFS kernel module after installation if it is not already loaded.",
-	"/usr/bin/systemctl restart zfsnas":                        "Restarts the portal service from the power menu (v3.0.0+).",
-	"/usr/bin/du -b -d 6 *":                                    "Powers the Folder TreeMap — scans dataset mount points for per-folder disk usage.",
-	"/usr/sbin/wipefs -a *":                                    "Clears all disk signatures before adding a disk to a pool.",
-	"/usr/sbin/sgdisk *":                                       "Wipes the GPT partition table before pool creation. Path may differ by distribution.",
-	"/usr/bin/dd if=/dev/zero *":                               "Zero-fills the first sectors of a disk during the wipe-disk workflow.",
-	"/usr/bin/dd *":                                            "Proxmox Import: streams a raw disk image into a ZFS volume (zvol) backing an Incus VM disk (v6.4.21+; switched from LXD in v6.5.2). Broadened from `dd of=/dev/zd* *` because sudo-rs (Ubuntu 26.04+) does not allow wildcards in non-trailing argument positions.",
-	"/usr/bin/partx *":                                         "Proxmox Import: adds/removes partition block devices for a zvol (/dev/zdX → /dev/zdXp1 …) so the EFI System Partition can be mounted and the UEFI fallback boot path repaired after import (v6.4.21+). Broadened from `partx * /dev/zd*` for sudo-rs compatibility.",
-	"/usr/bin/ntfsfix *":                                       "Proxmox Import (v6.5.2+): clears the NTFS dirty bit and journal on a Windows partition before its first Incus boot. Without this, a Windows guest captured during fast-startup arrives with the volume marked \"kept in cache\" and alternates between normal boot and Windows RE on every second start. Targets a /dev/loop* device that fixUEFIWindows() attaches with offset+sizelimit over a single partition of the imported zvol.",
-	"/usr/bin/ln -sf *":                                        "Incus Compute (v6.6.16): creates the cross-distro OVMF UEFI firmware symlinks (Ubuntu's OVMF_CODE.4MB.fd ↔ Debian's OVMF_CODE_4M.fd) at portal startup, so a VM pushed between an Ubuntu host and a Debian host can find its firmware and boot on either. EnsureOVMFCompat() only ever links the /usr/share/OVMF/ pair; the broad trailing `*` is required because sudo-rs (Ubuntu 26.04+) accepts `*` only as a complete trailing argument and the command takes two path arguments.",
-	"/usr/bin/blkid -o value -s TYPE *":                        "Proxmox Import (v6.5.2+): reads the filesystem type of a single zvol partition so fixUEFIWindows() only runs ntfsfix against NTFS volumes (skipping ESP/MSR partitions on the same disk).",
-	"/usr/bin/python3 - *":                                     "Proxmox Import (v6.5.2+): runs a fixed-content libhivex (python3-hivex) script piped via stdin to patch the Windows BCD on the imported ESP — removes BootMgr's resumeobject and sets bootstatuspolicy=IgnoreAllFailures so first-boot doesn't loop into Windows RE. The trailing `-` forces python3 to read its program from stdin; the wildcard accepts only the BCD path argument. The script body is a Go string constant (system/proxmox_import.go patchWindowsBCD), not user input.",
-	"/usr/sbin/losetup *":                                      "Proxmox Import (v6.5.2+): attaches/detaches loop devices over individual partitions of an imported zvol so fixUEFIWindows() can mount the ESP and each NTFS partition without relying on `partx -a` — partx fails on zvols whose 16 KiB volblocksize doesn't line up with the GPT's 512-byte sector arithmetic.",
-	"/usr/bin/tee /etc/default/zramswap":                       "Memory Compression (v6.5.3+): writes the zram-tools persistent config (PERCENT, ALGO, PRIORITY) at the only path the package reads. Narrow path, no wildcard.",
-	"/usr/bin/systemctl start zramswap":                        "Memory Compression (v6.5.3+): starts the zram-tools systemd unit so /dev/zram0 comes up and the swap activates.",
-	"/usr/bin/systemctl stop zramswap":                         "Memory Compression (v6.5.3+): stops the zram-tools unit; runs swapoff /dev/zram0 and releases the device.",
-	"/usr/bin/systemctl restart zramswap":                      "Memory Compression (v6.5.3+): restarts after a config change so the new PERCENT/ALGO take effect (briefly tears the swap down — ZNAS guards this with a free-RAM safety check).",
-	"/usr/bin/systemctl enable zramswap":                       "Memory Compression (v6.5.3+): persists the unit across reboots after the first enable.",
-	"/usr/bin/systemctl disable zramswap":                      "Memory Compression (v6.5.3+): clears the unit from boot so a Disable in the UI is durable across reboots.",
-	"/usr/sbin/swapoff /dev/zram0":                             "Memory Compression (v6.5.5+): drains /dev/zram0 directly during a resize. Needed because `systemctl stop zramswap` is a no-op when the unit is in `failed` state (Type=oneshot RemainAfterExit=true), leaving the device armed and the next start failing with EBUSY. Narrow path — only the canonical zram device, no wildcard.",
-	"/usr/sbin/modprobe -r zram":                               "Memory Compression (v6.5.5+): unloads the zram kernel module after swapoff so the next start can recreate /dev/zram0 at the new PERCENT. Module name is fixed; no wildcard.",
-	"/usr/bin/systemctl reset-failed zramswap":                 "Memory Compression (v6.5.5+): clears the `failed` state on the zramswap unit before retrying start, so systemd will actually launch ExecStart= instead of refusing.",
-	"/usr/bin/mkdir -p /etc/systemd/system/zramswap.service.d": "Memory Compression overflow (v6.12.5+): creates the drop-in folder of the zram-tools unit. Fixed path.",
+	"/usr/sbin/zpool *":                                                      "All ZFS pool operations: create, import, export, scrub, status, offline/online (v1.0.0+). Covers Pool Fixer Wizard clear/replace actions (v6.3.21+).",
+	"/usr/sbin/zfs *":                                                        "All ZFS dataset operations: create, destroy, set, get, snapshot, rollback, load-key/unload-key (encryption v5.0.0+), send/recv (replication v6.1.0+), allow (delegation v6.3.26+).",
+	"/usr/sbin/smartctl *":                                                   "SMART disk health data for SAS/SATA drives. Required for the Disk Health and SMART detail pages.",
+	"/usr/bin/nvme smart-log -o json *":                                      "NVMe drive health and temperature data (v3.0.0+).",
+	"/usr/sbin/dmidecode *":                                                  "Reads DMI/SMBIOS firmware tables for motherboard, BIOS, and per-DIMM memory details (v6.5.3+ SysInfo popup).",
+	"/usr/bin/journalctl -k *":                                               "Reads the kernel ring buffer (read-only) so the VMs & Containers state watcher can attribute a Running→Stopped transition to a kernel OOM-kill (v6.5.3+, virtualization-only).",
+	"/usr/bin/journalctl --since=*":                                          "Reads the systemd journal (read-only) so the VMs & Containers state watcher can attribute a Running→Stopped transition to a kernel OOM-kill (v6.5.3+, virtualization-only).",
+	"/usr/bin/journalctl *":                                                  "Read-only access to the systemd journal for the Log Viewer screen (Activity & Events → journal tabs). Runs `journalctl` with -n / -p / --since / -u / -k filters to display the kernel ring buffer and service logs from the portal. journalctl is read-only and never modifies system state.",
+	"/usr/bin/cat /proc/*/smaps_rollup":                                      "Reads /proc/<pid>/smaps_rollup so the MEM topbar gauge can show complete swap usage (incl. shmem) for QEMU/KVM workers — VmSwap in /proc/<pid>/status only counts anonymous private swap (v6.5.3+).",
+	"/usr/bin/mount -t cifs *":                                               "Mounts a remote SMB/Windows share under /mnt/zfsnas-ext for the Protect → Filesystem rsync feature (browsing + sync jobs). Credentials are read from a root-only file, never from the command line.",
+	"/usr/bin/mount -t nfs *":                                                "Mounts a remote NFS export under /mnt/zfsnas-ext for the Protect → Filesystem rsync feature (browsing + sync jobs).",
+	"/usr/bin/sshfs *":                                                       "Mounts a remote SSH/SFTP location under /mnt/zfsnas-ext for the Protect → Filesystem rsync feature (browsing + sync jobs).",
+	"/usr/bin/curlftpfs *":                                                   "Mounts a remote FTP server under /mnt/zfsnas-ext for the Protect → Filesystem rsync feature (browsing + sync jobs).",
+	"/usr/bin/umount /mnt/zfsnas-ext/*":                                      "Unmounts external storages of the Filesystem rsync feature — on-demand mounts are detached automatically after ~15 minutes idle. Path-scoped to the feature's mount directory.",
+	"/usr/bin/rmdir /mnt/zfsnas-ext/*":                                       "Removes empty external-storage mountpoint directories (connection-test probes). Path-scoped to the feature's mount directory.",
+	"/usr/bin/rsync *":                                                       "Runs the actual file synchronization between local datasets and a mounted external storage (Protect → Filesystem rsync), and performs File Browser copy/move of large files and folders — rsync is what supplies the live progress percentage, transfer speed and ETA shown in the progress popup. Needs root so file ownership and permissions are preserved on both sides.",
+	"/usr/bin/kill *":                                                        "Stops or pauses a running rsync synchronization (user Stop button, daily time-window enforcement) and terminates a File Browser copy/move the user cancels. Those processes run as root, so terminating them needs root too.",
+	"/usr/bin/apt-get *":                                                     "Package installation and OS updates. Used by the Prerequisites tab and the Settings > OS Updates page.",
+	"/usr/bin/env DEBIAN_FRONTEND=noninteractive apt-get *":                  "OS package upgrade with debconf forced non-interactive (suppresses the 'unable to initialize frontend' warnings on the unattended Auto Update). Used by Settings > OS Updates.",
+	"/usr/bin/tee /etc/apt/apt.conf.d/20auto-upgrades":                       "Turns the OS automatic-background-upgrade service (unattended-upgrades) on or off from the OS Packages card. Writes the same apt periodic config that `dpkg-reconfigure unattended-upgrades` manages (v6.6.27+).",
+	"/usr/bin/tee /etc/samba/smb.conf":                                       "Writes the Samba configuration file when a share is created, edited, or deleted.",
+	"/usr/bin/tee /etc/exports":                                              "Writes the NFS export table; exportfs -ra is called immediately after to apply the change.",
+	"/usr/bin/tee /etc/systemd/system/zfsnas.service":                        "Writes the systemd unit file when the portal registers itself as a system service.",
+	"/usr/bin/tee /etc/modprobe.d/zfs.conf":                                  "Persists ARC size limits across reboots (v6.3.22+).",
+	"/usr/bin/tee /sys/module/zfs/parameters/zfs_arc_max":                    "Applies a new ARC maximum immediately via the ZFS sysfs interface without requiring a reboot.",
+	"/usr/bin/tee /proc/sys/vm/swappiness":                                   "Memory Swapping (v6.8.7+): applies vm.swappiness immediately. Low values keep VM guest memory resident instead of paging it to disk.",
+	"/usr/bin/tee /etc/sysctl.d/60-zfsnas-swappiness.conf":                   "Memory Swapping (v6.8.7+): persists vm.swappiness across reboots via a sysctl drop-in. Fixed path; no wildcard.",
+	"/usr/bin/tee /sys/module/zfs/parameters/zfs_arc_min":                    "Applies a new ARC minimum immediately via the ZFS sysfs interface without requiring a reboot.",
+	"/usr/bin/tee /etc/sudoers.d/zfsnas":                                     "Lets the portal write its own sudoers file when using the Sudoers Hardening feature. Required so in-app changes continue to work after sudo is restricted.",
+	"/usr/bin/cat /etc/sudoers.d/zfsnas":                                     "Lets the portal read its own sudoers file so the Sudoers Review diff is always accurate and detects manual edits (v6.3.32+).",
+	"/usr/bin/chmod 0440 /etc/sudoers.d/zfsnas":                              "Sets the correct sudoers file permissions (0440) after each write. Required when the file is newly created — sudo tee inherits the process umask and may produce 0644; this corrects it to the recommended 0440.",
+	"/usr/sbin/useradd *":                                                    "Creates the Linux account for a new portal user. Wildcards required for optional --uid/--gid/--no-user-group flags (v3.0.0+).",
+	"/usr/sbin/usermod -aG sambashare *":                                     "Adds a user to the sambashare group for SMB access.",
+	"/usr/sbin/userdel -f *":                                                 "Deletes a portal user's Linux account (force flag covers locked accounts).",
+	"/usr/sbin/groupadd *":                                                   "Creates a Linux group. Used when creating users with a custom primary group (v3.0.0+).",
+	"/usr/sbin/groupdel *":                                                   "Removes a Linux group when deleting the last user that owned it.",
+	"/usr/bin/gpasswd *":                                                     "Manages Linux group membership; used during user deletion to remove users from the sambashare group (and other group-management operations).",
+	"/usr/bin/smbpasswd *":                                                   "Sets or removes the Samba password for a user.",
+	"/usr/bin/pdbedit -L -w":                                                 "Configuration backup: reads the SMB password hashes of portal users so they move to the new server.",
+	"/usr/bin/pdbedit -i smbpasswd\\:/dev/stdin -e tdbsam":                   "Configuration import: loads the SMB password hashes from a backup, fed on stdin from an already-unlinked private file (nothing readable at a path).",
+	"/usr/bin/getent shadow *":                                               "Configuration backup: reads the Linux password hash of a portal user with SSH login, so it keeps working after a migration.",
+	"/usr/bin/smbstatus -S":                                                  "Lists active SMB sessions per share (v6.1.0+).",
+	"/usr/bin/chgrp sambashare *":                                            "Sets group ownership of a share directory to sambashare (v6.3.27+).",
+	"/usr/sbin/exportfs -ra":                                                 "Reloads all NFS exports after the export table is updated.",
+	"/usr/bin/timedatectl set-timezone *":                                    "Sets the system timezone from the Settings > System page.",
+	"/usr/bin/tee /etc/hostname":                                             "Writes the server name chosen in Settings > General, so it survives a reboot. Fixed destination; the name itself is validated in-process and piped in, so no argument wildcard is granted.",
+	"/usr/bin/tee /etc/hosts":                                                "Updates the loopback entry that names this host after a rename — without it every call that resolves the machine's own name (sudo, Samba) stalls or warns.",
+	"/usr/bin/hostname -F /etc/hostname":                                     "Applies the new server name to the running kernel, read from the file written just above. Takes no user-controlled argument by design.",
+	"/usr/bin/tee /etc/udev/rules.d/70-znas-nic-names.rules":                 "Writes the pinned network interface names (Settings > General): one udev rule per card ties its current name to its hardware MAC address, so adding or removing a PCI device cannot rename it. A fixed path the portal owns.",
+	"/usr/sbin/update-initramfs -u":                                          "Refreshes the boot image after the pinned interface names change, so the initramfs names the cards the same way as the running system.",
+	"/usr/sbin/ip link set * master *":                                       "Bridge uplink self-heal (VMs & Containers networking): re-attaches a VLAN port that is missing from its Incus bridge. Both names come from the bridge's own Incus config (bridge.external_interfaces).",
+	"/usr/sbin/ip link set * up":                                             "Bridge uplink self-heal: brings a re-attached VLAN port up.",
+	"/usr/sbin/ip link set *":                                                "Bridge uplink self-heal on sudo-rs hosts (which cannot match a wildcard in the middle of the arguments): re-attaches a VLAN port to its Incus bridge and brings it up.",
+	"/usr/sbin/shutdown *":                                                   "Allows scheduled shutdown/reboot from the power menu and from the UPS shutdown watcher.",
+	"/usr/sbin/modprobe zfs":                                                 "Loads the ZFS kernel module after installation if it is not already loaded.",
+	"/usr/bin/systemctl restart zfsnas":                                      "Restarts the portal service from the power menu (v3.0.0+).",
+	"/usr/bin/du -b -d 6 *":                                                  "Powers the Folder TreeMap — scans dataset mount points for per-folder disk usage.",
+	"/usr/sbin/wipefs -a *":                                                  "Clears all disk signatures before adding a disk to a pool.",
+	"/usr/sbin/sgdisk *":                                                     "Wipes the GPT partition table before pool creation. Path may differ by distribution.",
+	"/usr/bin/dd if=/dev/zero *":                                             "Zero-fills the first sectors of a disk during the wipe-disk workflow.",
+	"/usr/bin/dd *":                                                          "Proxmox Import: streams a raw disk image into a ZFS volume (zvol) backing an Incus VM disk (v6.4.21+; switched from LXD in v6.5.2). Broadened from `dd of=/dev/zd* *` because sudo-rs (Ubuntu 26.04+) does not allow wildcards in non-trailing argument positions.",
+	"/usr/bin/partx *":                                                       "Proxmox Import: adds/removes partition block devices for a zvol (/dev/zdX → /dev/zdXp1 …) so the EFI System Partition can be mounted and the UEFI fallback boot path repaired after import (v6.4.21+). Broadened from `partx * /dev/zd*` for sudo-rs compatibility.",
+	"/usr/bin/ntfsfix *":                                                     "Proxmox Import (v6.5.2+): clears the NTFS dirty bit and journal on a Windows partition before its first Incus boot. Without this, a Windows guest captured during fast-startup arrives with the volume marked \"kept in cache\" and alternates between normal boot and Windows RE on every second start. Targets a /dev/loop* device that fixUEFIWindows() attaches with offset+sizelimit over a single partition of the imported zvol.",
+	"/usr/bin/ln -sf *":                                                      "Incus Compute (v6.6.16): creates the cross-distro OVMF UEFI firmware symlinks (Ubuntu's OVMF_CODE.4MB.fd ↔ Debian's OVMF_CODE_4M.fd) at portal startup, so a VM pushed between an Ubuntu host and a Debian host can find its firmware and boot on either. EnsureOVMFCompat() only ever links the /usr/share/OVMF/ pair; the broad trailing `*` is required because sudo-rs (Ubuntu 26.04+) accepts `*` only as a complete trailing argument and the command takes two path arguments.",
+	"/usr/bin/blkid -o value -s TYPE *":                                      "Proxmox Import (v6.5.2+): reads the filesystem type of a single zvol partition so fixUEFIWindows() only runs ntfsfix against NTFS volumes (skipping ESP/MSR partitions on the same disk).",
+	"/usr/bin/python3 - *":                                                   "Proxmox Import (v6.5.2+): runs a fixed-content libhivex (python3-hivex) script piped via stdin to patch the Windows BCD on the imported ESP — removes BootMgr's resumeobject and sets bootstatuspolicy=IgnoreAllFailures so first-boot doesn't loop into Windows RE. The trailing `-` forces python3 to read its program from stdin; the wildcard accepts only the BCD path argument. The script body is a Go string constant (system/proxmox_import.go patchWindowsBCD), not user input.",
+	"/usr/sbin/losetup *":                                                    "Proxmox Import (v6.5.2+): attaches/detaches loop devices over individual partitions of an imported zvol so fixUEFIWindows() can mount the ESP and each NTFS partition without relying on `partx -a` — partx fails on zvols whose 16 KiB volblocksize doesn't line up with the GPT's 512-byte sector arithmetic.",
+	"/usr/bin/tee /etc/default/zramswap":                                     "Memory Compression (v6.5.3+): writes the zram-tools persistent config (PERCENT, ALGO, PRIORITY) at the only path the package reads. Narrow path, no wildcard.",
+	"/usr/bin/systemctl start zramswap":                                      "Memory Compression (v6.5.3+): starts the zram-tools systemd unit so /dev/zram0 comes up and the swap activates.",
+	"/usr/bin/systemctl stop zramswap":                                       "Memory Compression (v6.5.3+): stops the zram-tools unit; runs swapoff /dev/zram0 and releases the device.",
+	"/usr/bin/systemctl restart zramswap":                                    "Memory Compression (v6.5.3+): restarts after a config change so the new PERCENT/ALGO take effect (briefly tears the swap down — ZNAS guards this with a free-RAM safety check).",
+	"/usr/bin/systemctl enable zramswap":                                     "Memory Compression (v6.5.3+): persists the unit across reboots after the first enable.",
+	"/usr/bin/systemctl disable zramswap":                                    "Memory Compression (v6.5.3+): clears the unit from boot so a Disable in the UI is durable across reboots.",
+	"/usr/sbin/swapoff /dev/zram0":                                           "Memory Compression (v6.5.5+): drains /dev/zram0 directly during a resize. Needed because `systemctl stop zramswap` is a no-op when the unit is in `failed` state (Type=oneshot RemainAfterExit=true), leaving the device armed and the next start failing with EBUSY. Narrow path — only the canonical zram device, no wildcard.",
+	"/usr/sbin/modprobe -r zram":                                             "Memory Compression (v6.5.5+): unloads the zram kernel module after swapoff so the next start can recreate /dev/zram0 at the new PERCENT. Module name is fixed; no wildcard.",
+	"/usr/bin/systemctl reset-failed zramswap":                               "Memory Compression (v6.5.5+): clears the `failed` state on the zramswap unit before retrying start, so systemd will actually launch ExecStart= instead of refusing.",
+	"/usr/bin/mkdir -p /etc/systemd/system/zramswap.service.d":               "Memory Compression overflow (v6.12.5+): creates the drop-in folder of the zram-tools unit. Fixed path.",
 	"/usr/bin/tee /etc/systemd/system/zramswap.service.d/znas-overflow.conf": "Memory Compression overflow (v6.12.5+): drop-in that attaches the overflow ZFS volume as zram's backing device before zram-tools sizes the device. Fixed path, fixed content.",
 	"/usr/bin/tee /sys/block/zram0/idle":                                     "Memory Compression overflow (v6.12.5+): marks compressed pages idle so the next writeback can tell which ones were not used since. Fixed sysfs file.",
 	"/usr/bin/tee /sys/block/zram0/writeback":                                "Memory Compression overflow (v6.12.5+): moves idle compressed pages to the overflow volume. Fixed sysfs file.",
@@ -1534,6 +1543,9 @@ Cmnd_Alias ZFSNAS_SCAN = \
 # since v1.0.0 — timezone setting, shutdown/reboot from power menu, ZFS kernel module load
 # since v3.0.0 — systemctl restart zfsnas ("Restart Portal" in the power menu)
 # since v6.3.22 — tee entries for ARC Level 1 tuning (modprobe.d + sysfs parameters)
+# since v6.12.14 — pinned network interface names: one udev rules file at a
+#   fixed path, then the boot image is refreshed so the initramfs names the
+#   cards the same way
 Cmnd_Alias ZFSNAS_SYSTEM = \
     /usr/bin/timedatectl set-timezone *, \
     /usr/sbin/shutdown *, \
@@ -1546,7 +1558,9 @@ Cmnd_Alias ZFSNAS_SYSTEM = \
     /usr/bin/tee /sys/module/zfs/parameters/zfs_arc_min, \
     /usr/bin/tee /etc/hostname, \
     /usr/bin/tee /etc/hosts, \
-    /usr/bin/hostname -F /etc/hostname
+    /usr/bin/hostname -F /etc/hostname, \
+    /usr/bin/tee /etc/udev/rules.d/70-znas-nic-names.rules, \
+    /usr/sbin/update-initramfs -u
 
 # ── System journal log viewer ─────────────────────────────────────────────────
 # since v6.6.12 — read-only journalctl access for the Log Viewer screen (the
@@ -1568,9 +1582,13 @@ Cmnd_Alias ZFSNAS_NTP = \
 # /etc/network/interfaces edits are performed in-process (root only); no sudo entry
 # is granted for that path.
 #   Only needed when using the Networking mode in the Compute section.
+# since v6.12.14 — the uplink self-heal re-attaches a VLAN port that is missing
+#   from its Incus bridge (bridge.external_interfaces) and brings it up.
 Cmnd_Alias ZFSNAS_INCUSNET = \
     /usr/sbin/ifup *, \
-    /usr/sbin/ifdown *
+    /usr/sbin/ifdown *, \
+    /usr/sbin/ip link set * master *, \
+    /usr/sbin/ip link set * up
 
 # ── Incus Compute (Proxmox Import + ISO Management + Migration) ────────────
 # since v6.4.21 — Proxmox live VM import streams raw disk images directly into
