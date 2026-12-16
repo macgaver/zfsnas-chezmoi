@@ -295,6 +295,7 @@ func HandleSDNStatsLocation(appCfg *config.AppConfig) http.HandlerFunc {
 			jsonErr(w, http.StatusInternalServerError, serr.Error())
 			return
 		}
+		system.SDNTrafficUseStatsDir(mp)
 		jsonOK(w, map[string]string{"stats_dir": mp})
 	}
 }

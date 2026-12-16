@@ -19,7 +19,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -619,27 +618,7 @@ func StartWebProxyWatchdog(configDir string) {
 // databases on <pool>/znas-webproxy (a dataset of their own: quota-able,
 // excluded from snapshots of the user's data). Returns its mountpoint.
 func WebProxySetStatsPool(pool string) (string, error) {
-	if !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`).MatchString(pool) {
-		return "", fmt.Errorf("invalid pool name %q", pool)
-	}
-	ds := pool + "/znas-webproxy"
-	if _, err := sdnRun.Run(nil, "zfs", "list", "-H", ds); err != nil {
-		if _, err := sdnRun.Run(nil, "zfs", "create", ds); err != nil {
-			return "", err
-		}
-	}
-	out, err := sdnRun.Run(nil, "zfs", "get", "-H", "-o", "value", "mountpoint", ds)
-	if err != nil {
-		return "", err
-	}
-	mp := strings.TrimSpace(string(out))
-	if mp == "" || mp == "none" || mp == "legacy" {
-		return "", fmt.Errorf("%s has no mountpoint", ds)
-	}
-	if os.Getuid() != 0 {
-		sdnRun.Run(nil, "chown", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), mp) //nolint:errcheck
-	}
-	return mp, nil
+	return servicePoolDataset(pool, "znas-webproxy")
 }
 
 // webProxyUpdateCloudflare refreshes Cloudflare's edge ranges (used only for

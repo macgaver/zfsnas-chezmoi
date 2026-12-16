@@ -11,6 +11,9 @@
     ['write-image', 'Write the image'], ['partitions', 'Partitions'], ['boot-entry', 'Boot entry'], ['pool', 'Create the pool'],
     ['settings', 'Copy the settings'], ['retire-stick', 'Retire the stick’s settings'], ['restart', 'Restart services']];
   let where = null, poll = null, wiz = null;
+  // The card is redrawn on every poll: remember whether the log is open and
+  // where it was scrolled, or it would snap shut after a couple of seconds.
+  let logOpen = false, logFollow = true, logScroll = 0;
 
   async function getJSON(url, opts) {
     const r = await fetch(url, Object.assign({ headers: { Accept: 'application/json', 'Content-Type': 'application/json' } }, opts || {}));
@@ -56,8 +59,8 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           ${st.phase === 'done' ? '<button class="btn btn-primary btn-sm" id="awd-reboot">Restart now</button>' : ''}
           ${st.phase === 'failed' && m.kind === 'stick' ? '<button class="btn btn-ghost btn-sm" id="awd-open">Try again…</button>' : ''}
-          <button class="btn btn-ghost btn-sm" id="awd-log-t">Show the log</button></div>
-        <pre id="awd-log" style="display:none;margin-top:10px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;font-size:12px;max-height:240px;overflow:auto;white-space:pre-wrap;">${E((st.log || []).join('\n'))}</pre>`;
+          <button class="btn btn-ghost btn-sm" id="awd-log-t">${logOpen ? 'Hide the log' : 'Show the log'}</button></div>
+        <pre id="awd-log" style="display:${logOpen ? 'block' : 'none'};margin-top:10px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;font-size:12px;max-height:240px;overflow:auto;white-space:pre-wrap;">${E((st.log || []).join('\n'))}</pre>`;
       if (st.phase === 'done') body += '<div style="font-size:12px;color:var(--text-3);margin-top:8px;">Changes made before the restart are not kept: the settings were copied when the move ran.</div>';
     } else if (m.kind === 'stick') {
       body += `<div style="font-size:13px;color:var(--text-2);line-height:1.55;margin-bottom:12px;">ZNAS runs from its USB stick. You can move it to an internal disk: it then works exactly like the stick (it runs from memory and is upgraded by us), and the rest of that disk becomes a ZFS pool.</div>
@@ -72,10 +75,22 @@
     } else {
       body += '<div style="font-size:13px;color:var(--text-3);">No settings partition is in use, so ZNAS can’t be moved right now.</div>';
     }
+    const oldLog = c.querySelector('#awd-log');
+    if (oldLog && logOpen) {
+      logFollow = oldLog.scrollTop + oldLog.clientHeight >= oldLog.scrollHeight - 8;
+      logScroll = oldLog.scrollTop;
+    }
     c.innerHTML = `<div style="margin-bottom:12px;"><h3 style="margin-bottom:2px;">Where ZNAS runs</h3>
       <div style="font-size:13px;color:var(--text-3);">${mediumLine(m) || '—'}</div></div>${body}`;
     const o = c.querySelector('#awd-open'); if (o) o.onclick = openWizard;
-    const lt = c.querySelector('#awd-log-t'); if (lt) lt.onclick = () => { const p = c.querySelector('#awd-log'); p.style.display = p.style.display === 'none' ? '' : 'none'; };
+    const lp = c.querySelector('#awd-log');
+    if (lp && logOpen) lp.scrollTop = logFollow ? lp.scrollHeight : logScroll;
+    const lt = c.querySelector('#awd-log-t'); if (lt) lt.onclick = () => {
+      logOpen = !logOpen;
+      lp.style.display = logOpen ? 'block' : 'none';
+      lt.textContent = logOpen ? 'Hide the log' : 'Show the log';
+      if (logOpen) { logFollow = true; lp.scrollTop = lp.scrollHeight; }
+    };
     const rb = c.querySelector('#awd-reboot'); if (rb) rb.onclick = () => {
       rb.disabled = true;
       getJSON('/api/system/reboot', { method: 'POST' }).then(() => { rb.textContent = 'Restarting…'; }).catch(e => { rb.disabled = false; window.showToast && showToast(e.message); });

@@ -268,6 +268,21 @@ func (c *sdnCollector) flush(now time.Time) {
 }
 
 // SDNTrafficFlush writes the in-memory buckets now (graceful shutdown).
+// SDNTrafficUseStatsDir switches a running collector to dir now (rather than
+// at its next once-a-minute settings read), so the page stops reporting the
+// statistics as in memory as soon as they were moved.
+func SDNTrafficUseStatsDir(dir string) {
+	sdnTC.mu.Lock()
+	defer sdnTC.mu.Unlock()
+	if !sdnTC.status.Running || dir == "" {
+		return
+	}
+	sdnTC.store = &traffic.Store{Dir: filepath.Join(dir, "traffic")}
+	SDNSetGeoDir(GeoDirFor(dir, false))
+	sdnTC.status.StatsDir, sdnTC.status.RAMOnly = dir, false
+	sdnTC.status.Geo = SDNGeoDBStatus(GeoDirFor(dir, false))
+}
+
 func SDNTrafficFlush() {
 	sdnTC.mu.Lock()
 	ok := sdnTC.store != nil && sdnTC.agg != nil
@@ -449,24 +464,7 @@ func SDNKillConnection(proto, src, dst string, sport, dport uint16) error {
 
 // SDNSetStatsPool creates <pool>/znas-netstats and returns its mountpoint.
 func SDNSetStatsPool(pool string) (string, error) {
-	ds := pool + "/znas-netstats"
-	if _, err := sdnRun.Run(nil, "zfs", "list", "-H", ds); err != nil {
-		if _, err := sdnRun.Run(nil, "zfs", "create", ds); err != nil {
-			return "", err
-		}
-	}
-	out, err := sdnRun.Run(nil, "zfs", "get", "-H", "-o", "value", "mountpoint", ds)
-	if err != nil {
-		return "", err
-	}
-	mp := strings.TrimSpace(string(out))
-	if mp == "" || mp == "none" || mp == "legacy" {
-		return "", fmt.Errorf("%s has no mountpoint", ds)
-	}
-	if os.Getuid() != 0 {
-		sdnRun.Run(nil, "chown", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), mp) //nolint:errcheck
-	}
-	return mp, nil
+	return servicePoolDataset(pool, "znas-netstats")
 }
 
 // SDNPublicLocalAddrs lists this box's public IPv4 addresses (WAN).

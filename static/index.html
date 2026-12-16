@@ -39235,14 +39235,26 @@ function _renderPerfCharts(pool, devices, series, hasL2arc) {
     const yLabel = metric === 'busy' ? '%' : 'MB/s';
     const yMax   = (metric === 'busy' && _perfCeilBusy) ? 100 : null;
 
-    const datasets = devices.map((dev, i) => {
-      const color   = IO_COLORS[i % IO_COLORS.length];
+    // Each disk fills down to the disk before it, and lines have no border, so
+    // a fill exists only where the disk below has points. Disks that joined
+    // or left the pool cover different spans: give every disk 0 outside its
+    // own span (no I/O in this pool then), and drop disks with no samples.
+    const perDev = devices.map((dev, i) => {
       const samples = series[metric + ':' + pool + ':' + dev] || [];
-      const pts = samples.map(s => ({ x: s.ts * 1000, y: s[_perfAgg] ?? null }));
+      return { dev, i, pts: samples.map(s => ({ x: s.ts * 1000, y: s[_perfAgg] ?? null })) };
+    }).filter(d => d.pts.length);
+    const allX = [...new Set(perDev.flatMap(d => d.pts.map(p => p.x)))].sort((a, b) => a - b);
+    const datasets = perDev.map(({ dev, i, pts }, k) => {
+      const color = IO_COLORS[i % IO_COLORS.length];
+      if (perDev.length > 1) {
+        const first = pts[0].x, last = pts[pts.length - 1].x;
+        pts = pts.concat(allX.filter(x => x < first || x > last).map(x => ({ x, y: 0 })))
+                 .sort((a, b) => a.x - b.x);
+      }
       return {
         label: dev,
         data: pts,
-        fill: i === 0 ? 'origin' : '-1',
+        fill: k === 0 ? 'origin' : '-1',
         borderColor: color,
         backgroundColor: color + 'bf',
         borderWidth: 0,
