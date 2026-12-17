@@ -45,15 +45,16 @@ func HandleSDNIPExternal(w http.ResponseWriter, r *http.Request) {
 // HandleSDNIPIntelKeysGet — GET /api/sdn/ipinfo/keys → which keys are saved.
 func HandleSDNIPIntelKeysGet(w http.ResponseWriter, r *http.Request) {
 	k := system.SDNIPIntelKeysLoad()
-	jsonOK(w, map[string]bool{"abuseipdb": k.AbuseIPDB != "", "greynoise": k.GreyNoise != ""})
+	jsonOK(w, map[string]bool{"abuseipdb": k.AbuseIPDB != "", "greynoise": k.GreyNoise != "", "vpndetection": k.VPNDetection != ""})
 }
 
-// HandleSDNIPIntelKeysSet — PUT /api/sdn/ipinfo/keys {abuseipdb_key?, greynoise_key?}
+// HandleSDNIPIntelKeysSet — PUT /api/sdn/ipinfo/keys {abuseipdb_key?, greynoise_key?, vpndetection_key?}
 // A field left out keeps the saved key; "" removes it.
 func HandleSDNIPIntelKeysSet(w http.ResponseWriter, r *http.Request) {
 	var b struct {
-		AbuseIPDB *string `json:"abuseipdb_key"`
-		GreyNoise *string `json:"greynoise_key"`
+		AbuseIPDB    *string `json:"abuseipdb_key"`
+		GreyNoise    *string `json:"greynoise_key"`
+		VPNDetection *string `json:"vpndetection_key"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 		jsonErr(w, http.StatusBadRequest, "invalid request body")
@@ -65,6 +66,9 @@ func HandleSDNIPIntelKeysSet(w http.ResponseWriter, r *http.Request) {
 	}
 	if b.GreyNoise != nil {
 		k.GreyNoise = strings.TrimSpace(*b.GreyNoise)
+	}
+	if b.VPNDetection != nil {
+		k.VPNDetection = strings.TrimSpace(*b.VPNDetection)
 	}
 	if err := system.SDNIPIntelKeysSave(k); err != nil {
 		jsonErr(w, http.StatusInternalServerError, err.Error())
