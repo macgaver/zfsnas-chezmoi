@@ -573,34 +573,8 @@ func zfsPoolDiskNames() map[string]bool {
 		return result
 	}
 
-	validStates := map[string]bool{
-		"ONLINE": true, "DEGRADED": true, "FAULTED": true,
-		"OFFLINE": true, "REMOVED": true, "UNAVAIL": true,
-	}
-	vdevPrefixes := []string{"mirror-", "raidz3-", "raidz2-", "raidz1-", "raidz-", "spare-", "log-", "cache-"}
-
-	for _, line := range strings.Split(string(out), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		name, state := fields[0], fields[1]
-		if !validStates[state] {
-			continue
-		}
-		if name == "NAME" {
-			continue
-		}
-		isVdev := false
-		for _, pfx := range vdevPrefixes {
-			if strings.HasPrefix(name, pfx) {
-				isVdev = true
-				break
-			}
-		}
-		if isVdev {
-			continue
-		}
+	for _, m := range zpoolStatusMembers(string(out)) {
+		name, state := m.Name, m.State
 		// A member ZFS can no longer see (pulled or dead disk) keeps its old
 		// path in zpool status. Its kernel name may already belong to the
 		// replacement disk in the same bay, so it must not mark that disk in use.

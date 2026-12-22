@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -476,7 +477,7 @@ func applySMBConf(shares []SMBShare) error {
 	// the default value (100) so the parameter is always present from the
 	// moment the first share is configured.
 	if !strings.Contains(newConf, smbGlobalBeginMarker) {
-		global := fmt.Sprintf("%s\n[global]\n   max smbd processes = 100\n   workgroup = WORKGROUP\n%s\n",
+		global := fmt.Sprintf("%s\n[global]\n   max smbd processes = 100\n   workgroup = WORKGROUP\n   local master = no\n%s\n",
 			smbGlobalBeginMarker, smbGlobalEndMarker)
 		newConf = strings.TrimRight(newConf, "\n") + "\n\n" + global
 	}
@@ -488,6 +489,92 @@ func applySMBConf(shares []SMBShare) error {
 	return writeFileSudo(smbConfPath, newConf)
 }
 
+// smbLocalMasterRe matches a "local master = …" line, any spacing and case.
+var smbLocalMasterRe = regexp.MustCompile(`(?i)^\s*local\s+master\s*=`)
+
+// smbGlobalLines renders the [global] header and parameters of the managed
+// block. A "local master" line among the custom settings replaces ours.
+func smbGlobalLines(maxSmbdProcesses int, workgroup, customGlobal string, socketOptions, localMaster bool) string {
+	if workgroup == "" {
+		workgroup = "WORKGROUP"
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("[global]\n   max smbd processes = %d\n   workgroup = %s\n", maxSmbdProcesses, workgroup))
+	if !SmbCustomSetsLocalMaster(customGlobal) {
+		sb.WriteString("   local master = " + map[bool]string{true: "yes", false: "no"}[localMaster] + "\n")
+	}
+	if socketOptions {
+		sb.WriteString("   socket options = TCP_NODELAY IPTOS_THROUGHPUT SO_RCVBUF=131072 SO_SNDBUF=131072\n")
+	}
+	// Append expert-supplied custom lines, filtering out section headers to prevent
+	// injection of new sections inside our managed block.
+	for _, line := range strings.Split(customGlobal, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		// Skip any line that looks like a section header — those belong outside [global].
+		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+			continue
+		}
+		sb.WriteString("   " + trimmed + "\n")
+	}
+	return sb.String()
+}
+
+// SmbCustomSetsLocalMaster: the custom [global] lines set "local master"
+// themselves, which overrides the master-browser switch.
+func SmbCustomSetsLocalMaster(customGlobal string) bool {
+	for _, line := range strings.Split(customGlobal, "\n") {
+		if smbLocalMasterRe.MatchString(line) {
+			return true
+		}
+	}
+	return false
+}
+
+// smbGlobalBlockLacksLocalMaster: smb.conf has a ZNAS-managed [global] block
+// written before the master-browser setting existed (no "local master" line).
+func smbGlobalBlockLacksLocalMaster(conf string) bool {
+	i := strings.Index(conf, smbGlobalBeginMarker)
+	if i < 0 {
+		return false
+	}
+	block := conf[i:]
+	if j := strings.Index(block, smbGlobalEndMarker); j >= 0 {
+		block = block[:j]
+	}
+	for _, line := range strings.Split(block, "\n") {
+		if smbLocalMasterRe.MatchString(line) {
+			return false
+		}
+	}
+	return true
+}
+
+// SmbConfNeedsLocalMaster reports whether smb.conf's managed block predates
+// the master-browser setting (upgrade: rewrite it once with the default).
+func SmbConfNeedsLocalMaster() bool {
+	b, err := os.ReadFile(smbConfPath)
+	return err == nil && smbGlobalBlockLacksLocalMaster(string(b))
+}
+
+// RestartNmbdIfRunning restarts nmbd so a new master-browser setting takes
+// effect (nmbd keeps a role it already won until it restarts). A stopped or
+// absent nmbd is left alone. stop + start: the hardened sudoers grants those.
+func RestartNmbdIfRunning() error {
+	if out, _ := exec.Command("systemctl", "is-active", "nmbd").Output(); strings.TrimSpace(string(out)) != "active" {
+		return nil
+	}
+	if out, err := exec.Command("sudo", "-n", "systemctl", "stop", "nmbd").CombinedOutput(); err != nil {
+		return fmt.Errorf("stop nmbd: %s", strings.TrimSpace(string(out)))
+	}
+	if out, err := exec.Command("sudo", "-n", "systemctl", "start", "nmbd").CombinedOutput(); err != nil {
+		return fmt.Errorf("start nmbd: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // ApplySmbGlobal writes a managed block into smb.conf that contains the
 // [global] performance parameters and, when homeDataset is non-empty and
 // homeUsers is non-empty, a [homes] section restricted to those users.
@@ -495,33 +582,14 @@ func applySMBConf(shares []SMBShare) error {
 // is safe alongside the distro-written [global].
 // When cleanDefaults is true the distro-default [homes], [printers], and
 // [print$] sections outside the managed block are commented out.
-func ApplySmbGlobal(configDir string, maxSmbdProcesses int, workgroup string, customGlobal string, homeDataset string, homeUsers []string, cleanDefaults bool, socketOptions bool) error {
-	if workgroup == "" {
-		workgroup = "WORKGROUP"
-	}
+//
+// localMaster lets nmbd take part in the NetBIOS master-browser election
+// (off by default: two NAS boxes both claiming the workgroup flood the log,
+// and Windows 10/11 find shares without browsing).
+func ApplySmbGlobal(configDir string, maxSmbdProcesses int, workgroup string, customGlobal string, homeDataset string, homeUsers []string, cleanDefaults bool, socketOptions bool, localMaster bool) error {
 	var sb strings.Builder
 	sb.WriteString(smbGlobalBeginMarker + "\n")
-	sb.WriteString(fmt.Sprintf("[global]\n   max smbd processes = %d\n   workgroup = %s\n", maxSmbdProcesses, workgroup))
-
-	if socketOptions {
-		sb.WriteString("   socket options = TCP_NODELAY IPTOS_THROUGHPUT SO_RCVBUF=131072 SO_SNDBUF=131072\n")
-	}
-
-	// Append expert-supplied custom lines, filtering out section headers to prevent
-	// injection of new sections inside our managed block.
-	if customGlobal != "" {
-		for _, line := range strings.Split(customGlobal, "\n") {
-			trimmed := strings.TrimSpace(line)
-			if trimmed == "" {
-				continue
-			}
-			// Skip any line that looks like a section header — those belong outside [global].
-			if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
-				continue
-			}
-			sb.WriteString("   " + trimmed + "\n")
-		}
-	}
+	sb.WriteString(smbGlobalLines(maxSmbdProcesses, workgroup, customGlobal, socketOptions, localMaster))
 
 	if homeDataset != "" && len(homeUsers) > 0 {
 		mountpoint := datasetMountpoint(homeDataset)

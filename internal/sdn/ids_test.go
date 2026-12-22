@@ -147,9 +147,32 @@ func TestRenderSuricataYAML_HomeNetFallbackWithNetwork(t *testing.T) {
 
 func TestRenderThreshold(t *testing.T) {
 	got := RenderThreshold(idsSample())
-	want := "# Managed by ZNAS Firewall\nsuppress gen_id 1, sig_id 2013028\nsuppress gen_id 1, sig_id 2210054, track by_either, ip 10.128.8.8\n"
+	want := "# Managed by ZNAS Firewall\n" +
+		"# built in: engine diagnostics, never an attack\n" +
+		"suppress gen_id 1, sig_id 2210059\n" +
+		"suppress gen_id 1, sig_id 2013028\nsuppress gen_id 1, sig_id 2210054, track by_either, ip 10.128.8.8\n"
 	if got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A user suppression of a built-in signature (everyone) is not written twice;
+// one limited to an address adds nothing either (already silenced for all).
+func TestRenderThreshold_BuiltinNotDuplicated(t *testing.T) {
+	c := idsSample()
+	c.IDS.Suppressed = append(c.IDS.Suppressed, IDSSuppress{SID: 2210059}, IDSSuppress{SID: 2210059, IP: "10.0.0.9"})
+	got := RenderThreshold(c)
+	if n := strings.Count(got, "sig_id 2210059"); n != 1 {
+		t.Fatalf("built-in sid written %d times:\n%s", n, got)
+	}
+}
+
+// Checksums are left to the kernel on every capture interface: offloaded or
+// GRO-merged packets otherwise raise "invalid checksum" alerts (VPN, PPPoE).
+func TestRenderSuricataYAML_NoChecksumChecks(t *testing.T) {
+	y := RenderSuricataYAML(idsSample(), IDSPaths{})
+	if n, m := strings.Count(y, "  - interface: "), strings.Count(y, "    checksum-checks: no\n"); n == 0 || n != m {
+		t.Fatalf("%d capture interfaces, %d with checksum-checks: no\n%s", n, m, y)
 	}
 }
 

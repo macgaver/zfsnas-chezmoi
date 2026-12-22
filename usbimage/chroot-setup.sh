@@ -431,6 +431,10 @@ SDNDDNSUNIT
 # for ddclient's (placeholder config).
 systemctl disable suricata.service suricata-update.timer 2>/dev/null || true
 systemctl mask suricata.service 2>/dev/null || true
+# Its logrotate rule signals that masked service's PID file, so logrotate.service
+# would fail every night: set it aside (logrotate skips ".disabled"). The portal
+# does the same on hosts at start (sdnDivertDistroSuricataLogrotate).
+dpkg-divert --local --rename --divert /etc/logrotate.d/suricata.disabled --add /etc/logrotate.d/suricata
 systemctl disable ddclient.service 2>/dev/null || true
 systemctl enable znas-sdn.service znas-sdn-gw.service znas-sdn-dns.service znas-sdn-dhcp.service znas-sdn-ids.service znas-sdn-ddns.service
 # nftables.service would load /etc/nftables.conf (a flush-everything ruleset)

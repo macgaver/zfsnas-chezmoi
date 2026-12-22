@@ -330,7 +330,7 @@ func HandleCreateUser(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if system.IsSambaInstalled() {
-			if err := system.ApplySmbGlobal(config.Dir(), appCfg.MaxSmbdProcesses, appCfg.SMBWorkgroup, appCfg.SMBCustomGlobal, appCfg.SMBHomeDataset, smbHomeUsernames(), appCfg.SMBCleanDefaults, appCfg.SMBSocketOptions); err != nil {
+			if err := system.ApplySmbGlobal(config.Dir(), appCfg.MaxSmbdProcesses, appCfg.SMBWorkgroup, appCfg.SMBCustomGlobal, appCfg.SMBHomeDataset, smbHomeUsernames(), appCfg.SMBCleanDefaults, appCfg.SMBSocketOptions, appCfg.SMBLocalMaster); err != nil {
 				log.Printf("users: ApplySmbGlobal: %v", err)
 			} else {
 				_ = system.ReloadSamba()
@@ -518,7 +518,7 @@ func HandleUpdateUser(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if system.IsSambaInstalled() {
-				if err := system.ApplySmbGlobal(config.Dir(), appCfg.MaxSmbdProcesses, appCfg.SMBWorkgroup, appCfg.SMBCustomGlobal, appCfg.SMBHomeDataset, smbHomeUsernames(), appCfg.SMBCleanDefaults, appCfg.SMBSocketOptions); err != nil {
+				if err := system.ApplySmbGlobal(config.Dir(), appCfg.MaxSmbdProcesses, appCfg.SMBWorkgroup, appCfg.SMBCustomGlobal, appCfg.SMBHomeDataset, smbHomeUsernames(), appCfg.SMBCleanDefaults, appCfg.SMBSocketOptions, appCfg.SMBLocalMaster); err != nil {
 					log.Printf("users: ApplySmbGlobal: %v", err)
 				} else {
 					_ = system.ReloadSamba()

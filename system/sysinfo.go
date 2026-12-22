@@ -153,38 +153,11 @@ func poolMemberBaseNames() []string {
 		return nil
 	}
 
-	validStates := map[string]bool{
-		"ONLINE": true, "DEGRADED": true, "FAULTED": true,
-		"OFFLINE": true, "REMOVED": true, "UNAVAIL": true,
-	}
-	vdevPrefixes := []string{"mirror-", "raidz2-", "raidz1-", "raidz-", "spare-", "log-", "cache-"}
-
 	seen := make(map[string]bool)
 	var names []string
 
-	for _, line := range strings.Split(string(out), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		name, state := fields[0], fields[1]
-		if !validStates[state] {
-			continue
-		}
-		if name == "NAME" {
-			continue
-		}
-		isVdev := false
-		for _, pfx := range vdevPrefixes {
-			if strings.HasPrefix(name, pfx) {
-				isVdev = true
-				break
-			}
-		}
-		if isVdev {
-			continue
-		}
-		real := resolveDevPath(name)
+	for _, m := range zpoolStatusMembers(string(out)) {
+		real := resolveDevPath(m.Name)
 		base := diskBaseName(filepath.Base(real))
 		// Skip anything that still looks like an unresolved UUID.
 		if base == "" || strings.Contains(base, "-") || len(base) > 20 {
@@ -221,12 +194,6 @@ func poolMemberBaseNamesPerPool() map[string][]string {
 		}
 	}
 
-	validStates := map[string]bool{
-		"ONLINE": true, "DEGRADED": true, "FAULTED": true,
-		"OFFLINE": true, "REMOVED": true, "UNAVAIL": true,
-	}
-	vdevPrefixes := []string{"mirror-", "raidz2-", "raidz1-", "raidz-", "spare-", "log-", "cache-"}
-
 	result := make(map[string][]string)
 	for _, pool := range pools {
 		statusOut, err := exec.Command("sudo", "zpool", "status", "-P", pool).Output()
@@ -235,25 +202,8 @@ func poolMemberBaseNamesPerPool() map[string][]string {
 		}
 		seen := make(map[string]bool)
 		var devices []string
-		for _, line := range strings.Split(string(statusOut), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) < 2 {
-				continue
-			}
-			name, state := fields[0], fields[1]
-			if !validStates[state] || name == "NAME" || name == pool {
-				continue
-			}
-			isVdev := false
-			for _, pfx := range vdevPrefixes {
-				if strings.HasPrefix(name, pfx) {
-					isVdev = true
-					break
-				}
-			}
-			if isVdev {
-				continue
-			}
+		for _, m := range zpoolStatusMembers(string(statusOut)) {
+			name := m.Name
 			real := resolveDevPath(name)
 			base := diskBaseName(filepath.Base(real))
 			if base == "" || strings.Contains(base, "-") || len(base) > 20 {

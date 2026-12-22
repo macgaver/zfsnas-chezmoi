@@ -189,9 +189,12 @@
       <div class="fw-tcard" style="margin-top:14px"><div class="fw-tch"><h3>ET Open categories</h3><span class="fw-sub">${s.categories.length} chosen${u.groups && u.groups.length ? '' : ' · the full list appears after the first download'}</span></div>
         <div style="padding:10px 14px" class="fw-chips">${groups.map(g => `<button type="button" class="fw-ichip${s.categories.includes(g) ? ' on' : ''}" data-cat="${F.E(g)}" ${admin ? '' : 'disabled'}>${F.E(label(g))}</button>`).join('')}</div></div>
       <div class="fw-tcard" style="margin-top:14px"><div class="fw-tch"><h3>Suppressed signatures</h3><span class="fw-sub">added from the IDS alerts page</span></div>
+        <label class="fw-cbx" style="margin:10px 14px 4px"><input type="checkbox" id="fw-ids-relay" ${s.show_proxy_relay_decode ? '' : 'checked'} ${admin ? '' : 'disabled'}>
+          <span><b style="color:var(--text)">Hide the Web Proxy's relayed protocol alerts</b> <small style="color:var(--text-3)">(recommended)</small><br><small style="color:var(--text-3)">The proxy passes malformed Internet requests on to its backends, so each one raises a “Generic Protocol Command Decode” alert a second time, with the proxy as the source. Those copies are dropped. Attack signatures are always kept.</small></span></label>
         <div class="fw-tscroll"><table class="fw-table"><thead><tr><th>Signature id</th><th>Only for</th><th>Note</th><th></th></tr></thead><tbody>
-        ${s.suppressed.map((x, k) => `<tr><td class="fw-mono"><a href="#" class="fw-sidlink" data-sidn="${F.E(x.sid)}" title="What is this signature about?">${F.E(x.sid)}</a></td><td class="fw-mono">${F.E(x.ip || 'everyone')}</td><td>${F.E(x.note || '')}</td>
-          <td>${admin ? `<button class="fw-icon-btn" data-unsup="${k}">${F.icon('trash', 12)}</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" style="color:var(--text-3)">None.</td></tr>'}
+        ${builtinSup().map(x => `<tr title="Built into ZNAS: an engine diagnostic, never an attack"><td class="fw-mono"><a href="#" class="fw-sidlink" data-sidn="${F.E(x.sid)}" title="What is this signature about?">${F.E(x.sid)}</a></td><td class="fw-mono">everyone</td><td>${F.E(x.note || '')} <span class="fw-badge none">built in</span></td><td></td></tr>`).join('')}
+        ${s.suppressed.map((x, k) => builtinSup().some(b => b.sid === x.sid) ? '' : `<tr><td class="fw-mono"><a href="#" class="fw-sidlink" data-sidn="${F.E(x.sid)}" title="What is this signature about?">${F.E(x.sid)}</a></td><td class="fw-mono">${F.E(x.ip || 'everyone')}</td><td>${F.E(x.note || '')}</td>
+          <td>${admin ? `<button class="fw-icon-btn" data-unsup="${k}">${F.icon('trash', 12)}</button>` : ''}</td></tr>`).join('') || (builtinSup().length ? '' : '<tr><td colspan="4" style="color:var(--text-3)">None.</td></tr>')}
         </tbody></table></div></div>`;
   }
 
@@ -228,6 +231,8 @@
       set.has(b.dataset.cat) ? set.delete(b.dataset.cat) : set.add(b.dataset.cat);
       n.ids.categories = [...set];
     }));
+    const relay = root.querySelector('#fw-ids-relay');
+    if (relay) relay.onchange = () => F.saveDraft(n => { n.ids.show_proxy_relay_decode = !relay.checked; });
     root.querySelectorAll('[data-unsup]').forEach(b => b.onclick = () => F.saveDraft(n => { n.ids.suppressed.splice(Number(b.dataset.unsup), 1); }));
     const ifb = root.querySelector('#fw-ids-if');
     if (ifb) ifb.onclick = () => {
@@ -266,14 +271,17 @@
   }
 
   // ── alerts page ────────────────────────────────────────────────────────
+  // Is this alert group silenced: its signature suppressed for everyone, or
+  // for one of its two addresses? (A suppression for another address leaves
+  // this group free to be suppressed too.)
+  const builtinSup = () => (st && st.builtin_suppressed) || [];
+  const silencedGroup = a => builtinSup().some(x => x.sid === a.sid) || ids().suppressed.some(x => x.sid === a.sid && (!x.ip || x.ip === a.src || x.ip === a.dst));
   function alertsHTML() {
     const s = ids(), admin = F.isAdmin();
     const base = alerts.filter(passes), list = visible();
     const n = sv => base.filter(a => a.severity === sv).reduce((t, a) => t + a.count, 0);
     const closed = alerts.filter(a => a.open === false && (dirF === 'all' || a.dir === dirF)).length;
-    const suppressed = sid => s.suppressed.some(x => x.sid === sid);
-    // this group is silenced (for everyone, or for one of its two addresses)
-    const silenced = a => s.suppressed.some(x => x.sid === a.sid && (!x.ip || x.ip === a.src || x.ip === a.dst));
+    const silenced = silencedGroup;
     const blocked = ip => F.cfg().rules.some(r => r.action !== 'allow' && !r.interface && r.source && r.source.type === 'cidr' && (r.source.value === ip || r.source.value === ip + '/32'));
     const flag = cc => cc ? `<span class="fw-flag" title="${F.E(F.ccName(cc))}">${F.flagOf(cc)}</span>` : '';
     // Behind NAT: the inside host replaces our public address.
@@ -295,7 +303,7 @@
         <td class="fw-mono" data-v="${a.count || 0}">${F.E(F.fmtCount(a.count))}</td><td data-v="${new Date(a.last).getTime() || 0}" title="First seen ${F.E(F.fmtTime(a.first))}">${F.E(F.fmtTime(a.last))}</td>
         <td>${admin ? `<span style="display:inline-flex;gap:4px">
           <button class="fw-icon-btn" data-block="${k}" ${blocked(a.incoming ? a.src : a.dst) ? 'disabled title="Already blocked"' : ''} title="Block all traffic with ${F.E(a.incoming ? a.src : a.dst)}">${F.icon('x-circle', 12)}Block</button>
-          <button class="fw-icon-btn" data-sup="${k}" ${suppressed(a.sid) ? 'disabled title="Already suppressed"' : 'title="Stop alerting on this signature"'}>${F.icon('eye-off', 12)}</button></span>` : ''}</td></tr>`;
+          <button class="fw-icon-btn" data-sup="${k}" ${silenced(a) ? 'disabled title="Already suppressed"' : 'title="Stop alerting on this signature"'}>${F.icon('eye-off', 12)}</button></span>` : ''}</td></tr>`;
     }).join('');
     return `
       ${!s.enabled ? `<div class="fw-safemode" style="background:rgba(255,214,10,.10);border-color:rgba(255,214,10,.4)">${F.icon('info', 16)}<div>Intrusion detection is off — turn it on in <a href="#" onclick="showPage('fw-suricata');return false">Intrusion detection</a>.</div></div>` : ''}
@@ -367,7 +375,7 @@
       e.preventDefault();
       const a = list[Number(el.dataset.sid)], admin = F.isAdmin();
       window.fwIDSRulePopup(a.sid, { group: a, alerts: alerts.filter(x => x.sid === a.sid), hours, nameOf,
-        onBlock: admin ? openBlock : null, onSuppress: admin ? openSuppress : null, suppressed: ids().suppressed.some(x => x.sid === a.sid) });
+        onBlock: admin ? openBlock : null, onSuppress: admin ? openSuppress : null, suppressed: silencedGroup(a) });
     });
   }
 
@@ -379,7 +387,7 @@
       e.stopPropagation();
       const dd = btn.closest('.fw-dd');
       if (dd.querySelector('.fw-menu')) { dd.querySelector('.fw-menu').remove(); return; }
-      const nSup = ids().suppressed.length;
+      const nSup = ids().suppressed.length + (ids().show_proxy_relay_decode ? 0 : 1);
       const m = document.createElement('div');
       m.className = 'fw-menu';
       m.style.minWidth = '330px'; m.style.whiteSpace = 'nowrap';
@@ -401,7 +409,7 @@
     F.modal({ title: all ? 'Delete all IDS alert history?' : 'Delete the alerts of suppressed signatures?',
       body: all
         ? '<p>Every alert recorded on this server, over the last 30 days, is deleted. New alerts keep coming in. This cannot be undone.</p>'
-        : `<p>The alerts of the ${F.E(ids().suppressed.length)} suppressed signature${ids().suppressed.length > 1 ? 's' : ''} are deleted from the history, over the last 30 days. A suppression for one address only deletes that address's alerts.</p><p>Suppressions still in the draft count too: they stop new alerts only once applied.</p>`,
+        : `<p>The alerts of the ${F.E(ids().suppressed.length)} suppressed signature${ids().suppressed.length > 1 ? 's' : ''} are deleted from the history, over the last 30 days. A suppression for one address only deletes that address's alerts.</p>${ids().show_proxy_relay_decode ? '' : "<p>The Web Proxy's relayed protocol alerts, hidden from now on, are deleted too.</p>"}<p>Suppressions still in the draft count too: they stop new alerts only once applied.</p>`,
       buttons: [{ label: 'Cancel' }, { label: 'Delete', cls: 'btn-danger', onClick: async (close, b) => {
         b.disabled = true;
         const r = await F.api('DELETE', '/api/sdn/ids/alerts?scope=' + scope);

@@ -38,6 +38,7 @@ func TestSudoersGrantEveryFirewallCommand(t *testing.T) {
 		"/usr/bin/systemctl disable --now znas-sdn-gw.service", "/usr/bin/systemctl disable --now znas-sdn-dns.service", "/usr/bin/systemctl disable --now znas-sdn-ids.service",
 		"/usr/bin/systemctl disable znas-sdn.service", "/usr/bin/systemctl is-enabled nftables.service", "/usr/bin/systemctl disable nftables.service",
 		"/usr/bin/systemctl enable nftables.service", "/usr/bin/systemctl disable --now suricata.service", "/usr/bin/systemctl disable --now suricata-update.timer",
+		"/usr/bin/dpkg-divert --local --rename --divert /etc/logrotate.d/suricata.disabled --add /etc/logrotate.d/suricata",
 		"/usr/bin/wg syncconf wg-x /etc/wireguard/znas-x.conf", "/usr/bin/wg show wg-x dump",
 		"/usr/bin/suricata-update -D /p/suricata/data update-sources", "/usr/bin/install -m 600 /dev/null /etc/ppp/chap-secrets",
 		"/usr/bin/mkdir -p /etc/znas-sdn", "/usr/bin/mkdir -p -m 700 /etc/wireguard", "/usr/bin/rm -f /etc/znas-sdn/dnsmasq.conf",

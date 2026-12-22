@@ -1315,8 +1315,34 @@ func RegisterWebProxy(r *mux.Router, configDir string, portalPort int) {
 		_ = alerts.Send(alerts.EventKey(key), subject, event, details)
 	}
 	system.WebProxyMail = alerts.SendHTMLEmail
+	system.WebProxyDownAfter = webProxyDownAfter
 	system.StartWebProxyRenewer(configDir)
 	system.StartWebProxyWatchdog(configDir)
 	system.StartWebProxyUpdater(configDir)
 	system.StartWebProxyIngest(configDir)
+}
+
+// webProxyDownAfter reads the "target not answering" wait from the
+// notification settings (the shortest among the targets that want it),
+// cached for 30 s: the ingester asks on every failed request.
+var (
+	wpDownAfterMu   sync.Mutex
+	wpDownAfterVal  time.Duration
+	wpDownAfterRead time.Time
+)
+
+func webProxyDownAfter() time.Duration {
+	wpDownAfterMu.Lock()
+	defer wpDownAfterMu.Unlock()
+	if !wpDownAfterRead.IsZero() && time.Since(wpDownAfterRead) < 30*time.Second {
+		return wpDownAfterVal
+	}
+	wpDownAfterVal = 0
+	if cfg, err := alerts.Load(); err == nil {
+		if on, m := alerts.MinWPTargetDownMinutes(cfg); on {
+			wpDownAfterVal = time.Duration(m) * time.Minute
+		}
+	}
+	wpDownAfterRead = time.Now()
+	return wpDownAfterVal
 }

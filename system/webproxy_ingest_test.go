@@ -281,3 +281,41 @@ func TestWebProxyMoveStats(t *testing.T) {
 		t.Error("same folder: no-op")
 	}
 }
+
+func TestWebProxyTargetDownWait(t *testing.T) {
+	var mu sync.Mutex
+	var got []string
+	old, oldAfter := WebProxyAlert, WebProxyDownAfter
+	WebProxyAlert = func(key, subject, event, details string) { mu.Lock(); got = append(got, event); mu.Unlock() }
+	WebProxyDownAfter = func() time.Duration { return 15 * time.Minute }
+	defer func() { WebProxyAlert, WebProxyDownAfter = old, oldAfter }()
+	count := func() int { time.Sleep(30 * time.Millisecond); mu.Lock(); defer mu.Unlock(); return len(got) }
+
+	g := &wpIngester{statsDir: t.TempDir(), subs: map[chan webaccess.Event]bool{}}
+	c := &webproxy.Config{Hosts: []webproxy.Host{{ID: "photos", FQDN: "photos.example.com", Group: webproxy.GroupAll}}}
+	t0 := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < 4; i++ { // 4 failures over 6 minutes, then silence
+		g.observeAccess(&webaccess.Event{Time: t0.Add(time.Duration(i) * 2 * time.Minute), Host: "photos", Status: 502, Decision: "allowed"}, c)
+	}
+	if n := count(); n != 0 {
+		t.Fatalf("alert before the 15 min wait: %v", got)
+	}
+	g.checkDownAll(c, t0.Add(10*time.Minute))
+	if n := count(); n != 0 {
+		t.Fatalf("alert at 10 min: %v", got)
+	}
+	// No request arrives, but the tick sends it once the wait is over.
+	g.checkDownAll(c, t0.Add(15*time.Minute))
+	g.checkDownAll(c, t0.Add(16*time.Minute))
+	if n := count(); n != 1 || got[0] != "Web address target down" {
+		t.Fatalf("want one down alert at 15 min, got %v", got)
+	}
+
+	// Fewer than 3 failures never alerts, however long.
+	g2 := &wpIngester{statsDir: t.TempDir(), subs: map[chan webaccess.Event]bool{}}
+	g2.observeAccess(&webaccess.Event{Time: t0, Host: "photos", Status: 504, Decision: "allowed"}, c)
+	g2.checkDownAll(c, t0.Add(time.Hour))
+	if n := count(); n != 1 {
+		t.Fatalf("single failure alerted: %v", got)
+	}
+}

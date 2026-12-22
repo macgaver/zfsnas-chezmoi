@@ -189,11 +189,7 @@ func (g *wpIngester) observeAccess(e *webaccess.Event, c *webproxy.Config) {
 			w.downSince[e.Host] = e.Time
 		}
 		w.errCount[e.Host]++
-		if !w.downSent[e.Host] && w.errCount[e.Host] >= 3 && e.Time.Sub(w.downSince[e.Host]) >= 5*time.Minute {
-			w.downSent[e.Host] = true
-			wpAlert("wp_target_down", "Web Proxy: "+fqdn+" is not answering", "Web address target down",
-				fmt.Sprintf("The app behind %s has not answered since %s (%d failed requests).", fqdn, w.downSince[e.Host].Local().Format("15:04"), w.errCount[e.Host]))
-		}
+		g.checkDown(e.Host, fqdn, e.Time)
 	} else if e.Decision == "allowed" && e.Status > 0 && e.Status < 500 {
 		if w.downSent[e.Host] {
 			wpAlert("wp_target_up", "Web Proxy: "+fqdn+" is back", "Web address target recovered",
@@ -202,6 +198,51 @@ func (g *wpIngester) observeAccess(e *webaccess.Event, c *webproxy.Config) {
 		delete(w.downSince, e.Host)
 		delete(w.downSent, e.Host)
 		delete(w.errCount, e.Host)
+	}
+}
+
+// WebProxyDownAfter returns how long a target must fail before it is
+// reported down (set by the handlers from the notification settings; nil:
+// the default).
+var WebProxyDownAfter func() time.Duration
+
+const wpDownAfterDefault = 5 * time.Minute
+
+func wpDownAfter() time.Duration {
+	if WebProxyDownAfter != nil {
+		if d := WebProxyDownAfter(); d > 0 {
+			return d
+		}
+	}
+	return wpDownAfterDefault
+}
+
+// checkDown sends the "down" alert once a failure streak has lasted the
+// configured wait (with at least 3 failed requests). Called on each failed
+// request and from the ingester tick, so the alert goes out on time even
+// when no request arrives right after the wait ends.
+func (g *wpIngester) checkDown(host, fqdn string, now time.Time) {
+	w := g.aw
+	if w == nil || w.downSent[host] || w.downSince[host].IsZero() || w.errCount[host] < 3 {
+		return
+	}
+	if now.Sub(w.downSince[host]) < wpDownAfter() {
+		return
+	}
+	w.downSent[host] = true
+	wpAlert("wp_target_down", "Web Proxy: "+fqdn+" is not answering", "Web address target down",
+		fmt.Sprintf("The app behind %s has not answered since %s (%d failed requests).", fqdn, w.downSince[host].Local().Format("15:04"), w.errCount[host]))
+}
+
+// checkDownAll re-checks every address with a failure streak (under g.mu).
+func (g *wpIngester) checkDownAll(c *webproxy.Config, now time.Time) {
+	if g.aw == nil || len(g.aw.downSince) == 0 {
+		return
+	}
+	for _, h := range c.Hosts {
+		if !g.aw.downSince[h.ID].IsZero() {
+			g.checkDown(h.ID, h.FQDN, now)
+		}
 	}
 }
 

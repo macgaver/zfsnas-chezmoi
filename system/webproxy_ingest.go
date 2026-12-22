@@ -132,6 +132,7 @@ func (g *wpIngester) tick(c *webproxy.Config, now time.Time) {
 	p := wpPaths(g.statsDir)
 	_ = os.MkdirAll(p.Raw, 0755)
 	g.readRaw(p, c, now)
+	g.checkDownAll(c, now)
 	if now.Sub(g.lastLog) >= wpSaveEvery {
 		for _, v := range g.visits.Sweep(now) {
 			g.writeVisit(p, v)

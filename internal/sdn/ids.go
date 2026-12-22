@@ -30,6 +30,10 @@ type IDSSettings struct {
 	// (1 = high … 3 = low); 0 = never.
 	AlertSeverity int           `json:"alert_severity"`
 	Suppressed    []IDSSuppress `json:"suppressed"`
+	// ShowProxyRelayDecode keeps the protocol-decode alerts of the web
+	// proxy's own hop to its backends. Off (default): they are dropped,
+	// since each one repeats an alert already raised on the way in.
+	ShowProxyRelayDecode bool `json:"show_proxy_relay_decode"`
 }
 
 // IDSNetwork is an Incus network watched by intrusion detection. Subnet is
@@ -313,7 +317,11 @@ logging:
 af-packet:
 `, p.Socket)
 	for i, dev := range c.IDSDevices() {
-		fmt.Fprintf(&b, "  - interface: %s\n    cluster-id: %d\n    cluster-type: cluster_flow\n    defrag: yes\n    tpacket-v3: yes\n", dev, 99-i)
+		// checksum-checks: no: the kernel already dropped packets with a bad
+		// checksum before they matter; what the capture sees on PPPoE, VPN
+		// (GRO-merged WireGuard) or offloading NICs is often not final yet,
+		// and validating it again only raises "invalid checksum" alerts.
+		fmt.Fprintf(&b, "  - interface: %s\n    cluster-id: %d\n    cluster-type: cluster_flow\n    defrag: yes\n    tpacket-v3: yes\n    checksum-checks: no\n", dev, 99-i)
 	}
 	b.WriteString(`app-layer:
   protocols:
@@ -332,11 +340,35 @@ af-packet:
 	return b.String()
 }
 
-// RenderThreshold: one suppress line per silenced signature.
+// IDSBuiltinSuppressed: Suricata's own engine diagnostics, silenced on every
+// install. They describe how the capture sees the traffic, never an attack,
+// and only bury real alerts. (Checksum events need no entry: the capture
+// leaves checksums to the kernel, see RenderSuricataYAML.)
+var IDSBuiltinSuppressed = []IDSSuppress{
+	{SID: 2210059, Note: "SURICATA STREAM pkt seen on wrong thread: behind NAT the two directions of a connection can reach different capture threads"},
+}
+
+func idsBuiltinSID(sid int) bool {
+	for _, s := range IDSBuiltinSuppressed {
+		if s.SID == sid {
+			return true
+		}
+	}
+	return false
+}
+
+// RenderThreshold: the built-in suppressions, then one suppress line per
+// signature the user silenced (a built-in one is not repeated).
 func RenderThreshold(c *Config) string {
 	var b strings.Builder
-	b.WriteString("# Managed by ZNAS Firewall\n")
+	b.WriteString("# Managed by ZNAS Firewall\n# built in: engine diagnostics, never an attack\n")
+	for _, s := range IDSBuiltinSuppressed {
+		fmt.Fprintf(&b, "suppress gen_id 1, sig_id %d\n", s.SID)
+	}
 	for _, s := range c.IDS.Suppressed {
+		if idsBuiltinSID(s.SID) {
+			continue
+		}
 		if s.IP != "" {
 			fmt.Fprintf(&b, "suppress gen_id 1, sig_id %d, track by_either, ip %s\n", s.SID, s.IP)
 		} else {

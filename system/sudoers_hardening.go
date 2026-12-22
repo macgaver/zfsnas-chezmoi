@@ -1703,6 +1703,9 @@ Cmnd_Alias ZFSNAS_APT = \
 #   status; suricata-update downloads the IDS rules; install/mkdir/rm/cat keep
 #   its root-only files (PPPoE secrets, WireGuard keys, DHCP leases);
 #   arping probes a virtual IP before taking it and announces it after.
+# since v6.12.20 — dpkg-divert sets the suricata package's logrotate rule
+#   aside (it signals the distribution service ZNAS keeps disabled, so
+#   logrotate failed every night); the package's upgrades leave it set aside.
 # since v6.10.30 — znas-sdn-ddns runs ddclient (dynamic DNS); its config
 #   (provider tokens) and cache are root-only.
 # since v6.10.30 — znas-sdn-dhcp runs one DHCP server per network (DNS stays
@@ -1753,6 +1756,7 @@ Cmnd_Alias ZFSNAS_SDN = \
     /usr/bin/systemctl disable nftables.service, \
     /usr/bin/systemctl disable --now suricata.service, \
     /usr/bin/systemctl disable --now suricata-update.timer, \
+    /usr/bin/dpkg-divert --local --rename --divert /etc/logrotate.d/suricata.disabled --add /etc/logrotate.d/suricata, \
     /usr/bin/wg syncconf *, \
     /usr/bin/wg show *, \
     /usr/bin/suricata-update *, \

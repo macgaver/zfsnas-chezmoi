@@ -52,6 +52,7 @@ af-packet:
     cluster-type: cluster_flow
     defrag: yes
     tpacket-v3: yes
+    checksum-checks: no
 app-layer:
   protocols:
     http:

@@ -30,6 +30,7 @@ func HandleSDNIDSStatus(w http.ResponseWriter, r *http.Request) {
 		"update":             system.SDNIDSReadState(),
 		"sources":            sdn.IDSSources,
 		"default_categories": sdn.IDSDefaultCategories,
+		"builtin_suppressed": sdn.IDSBuiltinSuppressed,
 	})
 }
 
@@ -172,7 +173,7 @@ func HandleSDNIDSClearAlerts(appCfg *config.AppConfig) http.HandlerFunc {
 		case "all":
 			drop = func(ids.Group) bool { return true }
 		case "suppressed":
-			var list []sdn.IDSSuppress
+			list := append([]sdn.IDSSuppress{}, sdn.IDSBuiltinSuppressed...)
 			st := sdnStoreFor(appCfg)
 			if c, err := st.LoadConfirmed(); err == nil && c != nil {
 				list = append(list, c.IDS.Suppressed...)
@@ -180,7 +181,10 @@ func HandleSDNIDSClearAlerts(appCfg *config.AppConfig) http.HandlerFunc {
 			if d, err := st.LoadDraft(); err == nil && d != nil && d.Config != nil {
 				list = append(list, d.Config.IDS.Suppressed...)
 			}
-			drop = func(g ids.Group) bool { return sdnIDSSuppressedBy(list, g) }
+			// …and the web proxy's relayed decode alerts, filtered from now on
+			drop = func(g ids.Group) bool {
+				return sdnIDSSuppressedBy(list, g) || system.SDNIDSRelayNoise(g.Category, g.Src, g.Dst)
+			}
 		default:
 			jsonErr(w, http.StatusBadRequest, "scope must be suppressed or all")
 			return

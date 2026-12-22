@@ -21,12 +21,14 @@ func HandleGetSMBGlobalConfig(appCfg *config.AppConfig) http.HandlerFunc {
 			wg = "WORKGROUP"
 		}
 		jsonOK(w, map[string]interface{}{
-			"max_smbd_processes": appCfg.MaxSmbdProcesses,
-			"home_dataset":       appCfg.SMBHomeDataset,
-			"clean_defaults":     appCfg.SMBCleanDefaults,
-			"workgroup":          wg,
-			"custom_global":      appCfg.SMBCustomGlobal,
-			"socket_options":     appCfg.SMBSocketOptions,
+			"max_smbd_processes":  appCfg.MaxSmbdProcesses,
+			"home_dataset":        appCfg.SMBHomeDataset,
+			"clean_defaults":      appCfg.SMBCleanDefaults,
+			"workgroup":           wg,
+			"custom_global":       appCfg.SMBCustomGlobal,
+			"socket_options":      appCfg.SMBSocketOptions,
+			"local_master":        appCfg.SMBLocalMaster,
+			"local_master_custom": system.SmbCustomSetsLocalMaster(appCfg.SMBCustomGlobal),
 		})
 	}
 }
@@ -41,6 +43,7 @@ func HandleUpdateSMBGlobalConfig(appCfg *config.AppConfig) http.HandlerFunc {
 			Workgroup        *string `json:"workgroup"`
 			CustomGlobal     *string `json:"custom_global"`
 			SocketOptions    *bool   `json:"socket_options"`
+			LocalMaster      *bool   `json:"local_master"`
 			RestartNow       *bool   `json:"restart_now"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -52,6 +55,7 @@ func HandleUpdateSMBGlobalConfig(appCfg *config.AppConfig) http.HandlerFunc {
 		homeDatasetChanged := false
 		workgroupChanged := false
 		socketOptionsChanged := false
+		localMasterChanged := false
 		prevHomeDataset := appCfg.SMBHomeDataset
 		prevCleanDefaults := appCfg.SMBCleanDefaults
 		if req.MaxSmbdProcesses != nil {
@@ -102,6 +106,12 @@ func HandleUpdateSMBGlobalConfig(appCfg *config.AppConfig) http.HandlerFunc {
 				socketOptionsChanged = true
 			}
 			appCfg.SMBSocketOptions = *req.SocketOptions
+			changed = true
+		}
+
+		if req.LocalMaster != nil {
+			localMasterChanged = *req.LocalMaster != appCfg.SMBLocalMaster
+			appCfg.SMBLocalMaster = *req.LocalMaster
 			changed = true
 		}
 
@@ -157,7 +167,7 @@ func HandleUpdateSMBGlobalConfig(appCfg *config.AppConfig) http.HandlerFunc {
 			restoredSections = restored
 		}
 		if system.IsSambaInstalled() {
-			if err := system.ApplySmbGlobal(config.Dir(), appCfg.MaxSmbdProcesses, appCfg.SMBWorkgroup, appCfg.SMBCustomGlobal, appCfg.SMBHomeDataset, smbHomeUsernames(), appCfg.SMBCleanDefaults, appCfg.SMBSocketOptions); err != nil {
+			if err := system.ApplySmbGlobal(config.Dir(), appCfg.MaxSmbdProcesses, appCfg.SMBWorkgroup, appCfg.SMBCustomGlobal, appCfg.SMBHomeDataset, smbHomeUsernames(), appCfg.SMBCleanDefaults, appCfg.SMBSocketOptions, appCfg.SMBLocalMaster); err != nil {
 				log.Printf("smb global config: ApplySmbGlobal: %v", err)
 			} else if workgroupChanged || homeDatasetChanged || (socketOptionsChanged && restartNow) {
 				// Workgroup, [homes], and socket options (when user chose restart now) require a full restart.
@@ -166,6 +176,12 @@ func HandleUpdateSMBGlobalConfig(appCfg *config.AppConfig) http.HandlerFunc {
 				}
 			} else if err := system.ReloadSamba(); err != nil {
 				log.Printf("smb global config: ReloadSamba: %v", err)
+			}
+			// nmbd keeps a master-browser role it already won until it restarts.
+			if localMasterChanged {
+				if err := system.RestartNmbdIfRunning(); err != nil {
+					log.Printf("smb global config: nmbd: %v", err)
+				}
 			}
 		}
 		sess := MustSession(r)
@@ -192,6 +208,28 @@ func HandleUpdateSMBGlobalConfig(appCfg *config.AppConfig) http.HandlerFunc {
 }
 
 // smbHomeUsernames returns the usernames of all users with SMBHomeFolder enabled.
+// UpgradeSMBLocalMaster: an smb.conf written before the master-browser
+// setting has no "local master" line, so nmbd still joined the election.
+// Rewrite the managed [global] once with the configured value (default: not
+// master) and restart a running nmbd so it gives the role up. A no-op once
+// the line is there, or when ZNAS has not set Samba up.
+func UpgradeSMBLocalMaster(appCfg *config.AppConfig) {
+	if !system.IsSambaInstalled() || !system.SmbConfNeedsLocalMaster() {
+		return
+	}
+	if err := system.ApplySmbGlobal(config.Dir(), appCfg.MaxSmbdProcesses, appCfg.SMBWorkgroup, appCfg.SMBCustomGlobal, appCfg.SMBHomeDataset, smbHomeUsernames(), appCfg.SMBCleanDefaults, appCfg.SMBSocketOptions, appCfg.SMBLocalMaster); err != nil {
+		log.Printf("WARNING: smb.conf local master upgrade: %v", err)
+		return
+	}
+	if err := system.ReloadSamba(); err != nil {
+		log.Printf("WARNING: smb.conf local master upgrade: reload: %v", err)
+	}
+	if err := system.RestartNmbdIfRunning(); err != nil {
+		log.Printf("WARNING: smb.conf local master upgrade: %v", err)
+	}
+	log.Printf("smb.conf: master-browser setting added (local master = %v)", appCfg.SMBLocalMaster)
+}
+
 func smbHomeUsernames() []string {
 	users, err := config.LoadUsers()
 	if err != nil {

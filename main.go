@@ -501,6 +501,9 @@ func main() {
 			log.Printf("WARNING: startup smb.conf reapply: %v", err)
 		}
 	}
+	// ===== smb.conf from before the master-browser setting (v6.12.20):
+	//       add "local master" once and let nmbd leave the election =====
+	handlers.UpgradeSMBLocalMaster(appCfg)
 	if nfsShares, err := system.ListNFSShares(absConfig); err == nil {
 		if err := system.SaveNFSShares(absConfig, nfsShares); err != nil {
 			log.Printf("WARNING: startup /etc/exports reapply: %v", err)

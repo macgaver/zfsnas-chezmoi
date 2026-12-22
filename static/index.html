@@ -9792,6 +9792,19 @@ Select the Console tab to load.</pre>
         <div class="text-3 text-sm" style="margin-top:4px;">Must match the workgroup on your Windows clients. Default: WORKGROUP.</div>
       </div>
       <div class="form-group" style="margin-bottom:0;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;">
+          <label for="smb-cfg-local-master" style="margin:0;cursor:pointer;">Act as network master browser
+            <i class="info-tip tip-down" data-tip="Lets this server take part in the NetBIOS master-browser election (Samba's 'local master' setting). The master browser keeps the list of computers shown under Network on old Windows PCs.&#10;&#10;Off (recommended, default): writes 'local master = no'. Shares still work and are reached by name or address. Windows 10 and 11 find devices without browsing.&#10;&#10;Turn it on only if old Windows clients must see this server under Network and no other device on the network already does that job. Two servers competing for the role keep re-running the election and fill the Samba log with 'multiple responses for WORKGROUP&lt;1d&gt;'.&#10;&#10;Saving restarts the NetBIOS name service (nmbd) if it is running: connected users are not affected."></i>
+          </label>
+          <label class="au-switch" style="flex-shrink:0;">
+            <input type="checkbox" id="smb-cfg-local-master">
+            <span class="au-slider"></span>
+          </label>
+        </div>
+        <div class="text-3 text-sm" style="margin-top:4px;">Leave off unless old Windows PCs need to list this server under Network. Default: off.</div>
+        <div id="smb-cfg-local-master-custom" class="text-sm hidden" style="margin-top:4px;color:var(--accent-warn,#ff9f0a);">Set by a 'local master' line in Advanced Settings → Custom global settings, which overrides this switch. Remove that line to use the switch.</div>
+      </div>
+      <div class="form-group" style="margin-bottom:0;">
         <label>Max smbd Processes
           <i class="info-tip tip-down" data-tip="Controls the maximum number of simultaneous smbd processes Samba will spawn. Each connected client session forks a new smbd process.&#10;&#10;Memory impact:&#10;• Each smbd process uses ~15–30 MB of RAM at peak.&#10;• 100 processes ≈ 1.5–3 GB RAM — recommended for 4 GB systems.&#10;• Lower this value (e.g. 50) on systems with 2 GB or less.&#10;• Raise it (e.g. 200–500) only if you have 8 GB+ RAM and many concurrent users.&#10;&#10;Adjust with care: setting this too high on a low-memory NAS will cause the system to swap, degrading performance for all services."></i>
         </label>
@@ -19334,6 +19347,10 @@ async function openSMBConfigureModal() {
       cdEl.checked = !!cfg.clean_defaults;
       const soEl = document.getElementById('smb-cfg-socket-options');
       soEl.checked = !!cfg.socket_options;
+      const lmEl = document.getElementById('smb-cfg-local-master');
+      lmEl.checked = !!cfg.local_master;
+      lmEl.disabled = !!cfg.local_master_custom;
+      document.getElementById('smb-cfg-local-master-custom').classList.toggle('hidden', !cfg.local_master_custom);
       _smbCfgOrigSocketOptions = !!cfg.socket_options;
     }
   } catch (_) {}
@@ -19363,8 +19380,9 @@ async function saveSMBGlobalConfig() {
   const workgroup      = (document.getElementById('smb-cfg-workgroup').value || 'WORKGROUP').trim().toUpperCase();
   const customGlobal   = document.getElementById('smb-cfg-custom-global').value;
   const socketOptions  = document.getElementById('smb-cfg-socket-options').checked;
+  const localMaster    = document.getElementById('smb-cfg-local-master').checked;
 
-  const body = { max_smbd_processes: maxVal, home_dataset: homeDataset, clean_defaults: cleanDefaults, workgroup, custom_global: customGlobal, socket_options: socketOptions };
+  const body = { max_smbd_processes: maxVal, home_dataset: homeDataset, clean_defaults: cleanDefaults, workgroup, custom_global: customGlobal, socket_options: socketOptions, local_master: localMaster };
 
   // If workgroup changed and shares exist, require a Samba restart confirmation.
   const workgroupChanged = workgroup !== _smbCfgOrigWorkgroup;
@@ -20442,7 +20460,7 @@ function _buildNetEventSubsHTML(p) {
     <label class="al-event-row" data-net-group="wp"><input type="checkbox" id="al-${p}-ev-wp-newcountry"><span>A web address opened from a new country <i class="info-tip tip-left tip-down" data-tip="A web address was opened (allowed request) from a country never seen for it before. Not sent during its first 24 hours."></i></span></label>
     <label class="al-event-row" data-net-group="wp"><input type="checkbox" id="al-${p}-ev-wp-ban"><span>Address blocked automatically <i class="info-tip tip-left tip-down" data-tip="An address was blocked by the automatic protection (at most 20 of these an hour)."></i></span></label>
     <label class="al-event-row" data-net-group="wp"><input type="checkbox" id="al-${p}-ev-wp-2fa"><span>Correct password, wrong 2FA code <i class="info-tip tip-left tip-down" data-tip="Someone signed in to a protected web address with the correct password but a wrong two-step code: the password is probably known to someone else."></i></span></label>
-    <label class="al-event-row" data-net-group="wp"><input type="checkbox" id="al-${p}-ev-wp-down"><span>Web address target not answering <i class="info-tip tip-left tip-down" data-tip="The app behind a web address has not answered for 5 minutes (at least 3 failed requests)."></i></span></label>
+    <label class="al-event-row" data-net-group="wp"><input type="checkbox" id="al-${p}-ev-wp-down"><span>Web address target not answering for <input type="number" id="al-${p}-wp-down-min" value="5" min="1" max="1440" onclick="event.stopPropagation()"> min <i class="info-tip tip-left tip-down" data-tip="Sent once the app behind a web address has failed for this many minutes (gateway errors 502/504, at least 3 failed requests), so a quick restart does not notify. Default 5. When several notification methods set different waits, the shortest one applies to all."></i></span></label>
     <label class="al-event-row" data-net-group="wp"><input type="checkbox" id="al-${p}-ev-wp-up"><span>Web address target answers again <i class="info-tip tip-left tip-down" data-tip="The app behind a web address that was reported down answers again."></i></span></label>
     <label class="al-event-row" data-net-group="wp"><input type="checkbox" id="al-${p}-ev-wp-certfail"><span>Certificate request failed <i class="info-tip tip-left tip-down" data-tip="A certificate could not be obtained or renewed."></i></span></label>
     <label class="al-event-row" data-net-group="wp"><input type="checkbox" id="al-${p}-ev-wp-certexp"><span>Certificate expires soon <i class="info-tip tip-left tip-down" data-tip="A certificate expires within 14 days (and again within 3 days)."></i></span></label>`;
@@ -20497,6 +20515,7 @@ function _loadEventSubs(p, ev) {
   setChk(`al-${p}-ev-pool-actions`, ev.pool_actions);
   setChk(`al-${p}-ev-interlink`,    ev.interlink_unreachable);
   _AL_NET_EVENTS.forEach(([id, k]) => setChk(`al-${p}-ev-${id}`, ev[k]));
+  setNum(`al-${p}-wp-down-min`, ev.wp_target_down_minutes, 5);
   setChk(`al-${p}-ev-ups-power`,    ev.ups_power_changed);
   // Virtualization events — same EventConfig object, separate UI section.
   setChk(`al-${p}-ev-vm-start-fail`,        ev.vm_start_failure);
@@ -20541,6 +20560,7 @@ function _collectEventSubs(p) {
     vm_backup_failure:            chk(`al-${p}-ev-vm-backup-fail`),
     vm_disk_full:                 chk(`al-${p}-ev-vm-disk-full`),
     vm_disk_full_threshold_pct:   num(`al-${p}-vm-disk-pct`, 90),
+    wp_target_down_minutes:       num(`al-${p}-wp-down-min`, 5),
     vm_host_saturation:           chk(`al-${p}-ev-vm-host-saturation`),
     compose_update_failure:       chk(`al-${p}-ev-compose-update-fail`),
     net_events_v:                 1,

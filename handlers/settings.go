@@ -151,7 +151,7 @@ func HandleUpdateSettings(appCfg *config.AppConfig) http.HandlerFunc {
 			}
 			// Apply Samba global parameters and reload if Samba is installed.
 			if req.MaxSmbdProcesses != nil && system.IsSambaInstalled() {
-				if err := system.ApplySmbGlobal(config.Dir(), appCfg.MaxSmbdProcesses, appCfg.SMBWorkgroup, appCfg.SMBCustomGlobal, appCfg.SMBHomeDataset, smbHomeUsernames(), appCfg.SMBCleanDefaults, appCfg.SMBSocketOptions); err != nil {
+				if err := system.ApplySmbGlobal(config.Dir(), appCfg.MaxSmbdProcesses, appCfg.SMBWorkgroup, appCfg.SMBCustomGlobal, appCfg.SMBHomeDataset, smbHomeUsernames(), appCfg.SMBCleanDefaults, appCfg.SMBSocketOptions, appCfg.SMBLocalMaster); err != nil {
 					log.Printf("settings: ApplySmbGlobal: %v", err)
 				} else if err := system.ReloadSamba(); err != nil {
 					log.Printf("settings: ReloadSamba: %v", err)

@@ -440,6 +440,7 @@ type AppConfig struct {
 	SMBWorkgroup             string                   `json:"smb_workgroup,omitempty"`          // Samba workgroup name (default "WORKGROUP")
 	SMBCustomGlobal          string                   `json:"smb_custom_global,omitempty"`      // extra lines appended to the managed [global] section
 	SMBSocketOptions         bool                     `json:"smb_socket_options,omitempty"`     // enable socket options for throughput (TCP_NODELAY, buffers)
+	SMBLocalMaster           bool                     `json:"smb_local_master,omitempty"`       // nmbd may become the NetBIOS master browser (default off: local master = no)
 	TreeMapSchedule          string                   `json:"treemap_schedule,omitempty"`       // daily | weekly | biweekly | monthly | "" (off)
 	TreeMapHour              int                      `json:"treemap_hour"`                     // hour of day to run treemap scan (0-23)
 	TreeMapMinute            int                      `json:"treemap_minute"`                   // minute of hour to run treemap scan (0-59)

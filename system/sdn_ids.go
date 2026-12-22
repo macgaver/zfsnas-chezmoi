@@ -87,10 +87,44 @@ func SDNSuricataInstalled() bool {
 }
 
 // SDNDisableDistroSuricata stops and disables the package's own service and
-// rule-update timer (they start on install).
+// rule-update timer (they start on install), and sets its logrotate rule aside.
 func SDNDisableDistroSuricata() {
 	sdnRun.Run(nil, "systemctl", "disable", "--now", "suricata.service")      //nolint:errcheck
 	sdnRun.Run(nil, "systemctl", "disable", "--now", "suricata-update.timer") //nolint:errcheck — not shipped everywhere
+	sdnDivertDistroSuricataLogrotate()
+}
+
+// The suricata package's logrotate rule rotates /var/log/suricata and then
+// signals the PID in /var/run/suricata/suricata.pid: the distribution service,
+// which the Firewall keeps disabled. With no such PID, its postrotate fails and
+// logrotate.service ends "failed" every night. Our unit logs nowhere there, so
+// the rule is set aside with dpkg-divert: package upgrades keep it aside, and
+// logrotate skips the ".disabled" name. Paths are vars for tests.
+var (
+	sdnDistroSuricataLogrotate = "/etc/logrotate.d/suricata"
+	sdnDistroSuricataDiverted  = "/etc/logrotate.d/suricata.disabled"
+)
+
+// sdnDistroSuricataEnabled: the distribution's suricata.service is enabled
+// (someone runs it on purpose: its logrotate rule is theirs). A file check,
+// no fork, since it runs at every portal start.
+var sdnDistroSuricataWants = "/etc/systemd/system/multi-user.target.wants/suricata.service"
+
+func sdnDistroSuricataEnabled() bool {
+	_, err := os.Lstat(sdnDistroSuricataWants)
+	return err == nil
+}
+
+func sdnDivertDistroSuricataLogrotate() {
+	if _, err := os.Stat(sdnDistroSuricataLogrotate); err != nil {
+		return // not installed, or already set aside
+	}
+	if _, err := os.Stat(sdnDistroSuricataDiverted); err == nil {
+		return
+	}
+	if out, err := sdnRun.Run(nil, "dpkg-divert", "--local", "--rename", "--divert", sdnDistroSuricataDiverted, "--add", sdnDistroSuricataLogrotate); err != nil {
+		log.Printf("[sdn] IDS: setting the suricata package's logrotate rule aside: %v %s", err, strings.TrimSpace(string(out)))
+	}
 }
 
 // SDNIDSDir holds the rule sets: the statistics pool dataset, else
@@ -426,6 +460,40 @@ func SDNIDSStore() *ids.Store {
 	return sdnIDSStore
 }
 
+// sdnIDSRelay caches what the proxy-relay filter needs: whether it is on
+// and the web proxy's address. Refreshed lazily, at most every 2 minutes, and
+// only while alerts arrive (no poller).
+var sdnIDSRelay struct {
+	mu    sync.Mutex
+	at    time.Time
+	on    bool
+	proxy netip.Addr
+}
+
+// sdnIDSProxyAddr is the web proxy instance's address (a var for tests).
+var sdnIDSProxyAddr = func() (netip.Addr, bool) { return webProxyInstanceIP(WebProxyInstance) }
+
+// SDNIDSRelayNoise: is this alert a protocol-decode alert on the web proxy's
+// hop to one of its backends, which the running configuration filters out?
+func SDNIDSRelayNoise(category, src, dst string) bool {
+	if category != ids.CategoryDecode {
+		return false // cheap exit before any lookup
+	}
+	r := &sdnIDSRelay
+	r.mu.Lock()
+	if time.Since(r.at) > 2*time.Minute {
+		r.at, r.on, r.proxy = time.Now(), false, netip.Addr{}
+		if c, err := (sdn.Store{Dir: sdnConfigDir}).LoadConfirmed(); err == nil && c != nil && !c.IDS.ShowProxyRelayDecode {
+			if ip, ok := sdnIDSProxyAddr(); ok {
+				r.on, r.proxy = true, ip
+			}
+		}
+	}
+	on, proxy := r.on, r.proxy
+	r.mu.Unlock()
+	return on && ids.IsProxyRelayDecode(category, src, dst, proxy)
+}
+
 // sdnIDSStorePath: where alerts are kept ("" = RAM only, no pool chosen).
 func sdnIDSStorePath(statsDir string) string {
 	if statsDir == "" {
@@ -481,6 +549,9 @@ func sdnIDSListen() error {
 			return err
 		}
 		if e, ok := ids.ParseEVE(buf[:n]); ok {
+			if SDNIDSRelayNoise(e.Category, e.Src, e.Dst) {
+				continue
+			}
 			sdnIDSNATResolver.resolve(&e, time.Now())
 			SDNIDSStore().Add(e)
 			if SDNIDSOnAlert != nil {

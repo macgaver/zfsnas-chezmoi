@@ -468,6 +468,11 @@ func SDNRefreshRuleset(st sdn.Store, env sdn.Env) error {
 	if conf, thr, err := sdnIDSFiles(c); err == nil {
 		sdnApplyIDS(c, conf, thr, &res)
 	}
+	// Installs from before v6.12.20: set the suricata package's logrotate
+	// rule aside (IDS on or off, it fails while the distro service is off).
+	if SDNSuricataInstalled() && !sdnDistroSuricataEnabled() {
+		sdnDivertDistroSuricataLogrotate()
+	}
 	if ch, err := sdnDDNSFiles(c); err == nil {
 		sdnApplyDDNS(ch, &res)
 	}

@@ -226,8 +226,11 @@ type EventConfig struct {
 	WPAutoBan        bool `json:"wp_auto_ban"`
 	WPNewCountry     bool `json:"wp_new_country"`
 	WPTargetDown     bool `json:"wp_target_down"`
-	WPTargetUp       bool `json:"wp_target_up"`
-	WP2FAFailed      bool `json:"wp_2fa_failed"`
+	// Minutes a web address target must fail before wp_target_down is sent
+	// (0 or out of range: 5).
+	WPTargetDownMinutes int  `json:"wp_target_down_minutes,omitempty"`
+	WPTargetUp          bool `json:"wp_target_up"`
+	WP2FAFailed         bool `json:"wp_2fa_failed"`
 	// NetEventsV is 1 once the network events above are in use. 0 means a
 	// file written before them: Load turns the four old grouped flags below
 	// into the per-event ones.
@@ -357,20 +360,21 @@ func defaultEventConfig() EventConfig {
 		ReplicationFailure:       true,
 		InterlinkUnreachable:     true,
 		// Network events: everything except medium/low IDS alerts.
-		FwGatewayDown:    true,
-		FwGatewayUp:      true,
-		FwFailover:       true,
-		FwPPPoEReconnect: true,
-		FwAutoRevert:     true,
-		FwSafeMode:       true,
-		IDSHigh:          true,
-		WPCertFailed:     true,
-		WPCertExpiring:   true,
-		WPAutoBan:        true,
-		WPNewCountry:     true,
-		WPTargetDown:     true,
-		WPTargetUp:       true,
-		WP2FAFailed:      true,
+		FwGatewayDown:       true,
+		FwGatewayUp:         true,
+		FwFailover:          true,
+		FwPPPoEReconnect:    true,
+		FwAutoRevert:        true,
+		FwSafeMode:          true,
+		IDSHigh:             true,
+		WPCertFailed:        true,
+		WPCertExpiring:      true,
+		WPAutoBan:           true,
+		WPNewCountry:        true,
+		WPTargetDown:        true,
+		WPTargetDownMinutes: 5,
+		WPTargetUp:          true,
+		WP2FAFailed:         true,
 	}
 }
 
@@ -634,6 +638,29 @@ func MinVMDiskFullThreshold(cfg *AlertConfig) (enabled bool, pct int) {
 		}
 		if !enabled || p < pct {
 			pct = p
+		}
+		enabled = true
+	}
+	return
+}
+
+// WPTargetDownDefaultMinutes is the wait before a web address target is
+// reported down when no target sets its own.
+const WPTargetDownDefaultMinutes = 5
+
+// MinWPTargetDownMinutes returns the shortest "target not answering" wait
+// across enabled targets with wp_target_down on (5 when unset, 1–1440).
+func MinWPTargetDownMinutes(cfg *AlertConfig) (enabled bool, minutes int) {
+	for _, ev := range allEnabledEvents(cfg) {
+		if !ev.WPTargetDown {
+			continue
+		}
+		m := ev.WPTargetDownMinutes
+		if m <= 0 || m > 1440 {
+			m = WPTargetDownDefaultMinutes
+		}
+		if !enabled || m < minutes {
+			minutes = m
 		}
 		enabled = true
 	}
