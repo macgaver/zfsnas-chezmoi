@@ -7,9 +7,11 @@ import "net/netip"
 const CategoryDecode = "Generic Protocol Command Decode"
 
 // IsProxyRelayDecode: is this a protocol-decode alert on the web proxy's own
-// hop to one of its backends? The proxy forwards whatever junk the Internet
+// hop to one of its backends? src is the side that started the connection (see
+// ParseEVE), so only connections FROM the proxy count: a device on the LAN
+// that sends junk TO the proxy raised its one and only alert there. The proxy forwards whatever junk the Internet
 // sends it, so every malformed request already raised its alert on the way
-// in; the relayed copy (proxy ↔ private backend) only repeats it. Real attack
+// in; the relayed copy (proxy → private backend) only repeats it. Real attack
 // signatures stay: they belong to other categories.
 func IsProxyRelayDecode(category, src, dst string, proxy netip.Addr) bool {
 	if category != CategoryDecode || !proxy.IsValid() {
@@ -20,11 +22,5 @@ func IsProxyRelayDecode(category, src, dst string, proxy netip.Addr) bool {
 	if err1 != nil || err2 != nil {
 		return false
 	}
-	switch proxy {
-	case s:
-		return d.IsPrivate()
-	case d:
-		return s.IsPrivate()
-	}
-	return false
+	return s == proxy && d.IsPrivate()
 }

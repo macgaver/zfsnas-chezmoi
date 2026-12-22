@@ -2,6 +2,7 @@ package system
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -10,18 +11,28 @@ import (
 // ever received, because each incremental (-I) brings the intermediate
 // snapshots along and nothing prunes the far side.
 
+var policySnapTimeRe = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}$`)
+
+// isPolicySnapName: snap is exactly "<label>-<YYYYMMDD-HHMMSS>", the name
+// CreatePolicySnapshot gives. Label "auto" does not own "auto-weekly-…".
+func isPolicySnapName(snap, label string) bool {
+	rest, ok := strings.CutPrefix(snap, label+"-")
+	return ok && policySnapTimeRe.MatchString(rest)
+}
+
 // replicaPrunePlan picks the destination snapshots to delete: of those named
-// like the policy's own ("<label>-…", oldest first as listed), all but the
+// like the policy's own ("<label>-<time>", oldest first as listed), all but the
 // newest keep. protect (the snapshot the next incremental starts from) is
 // never deleted. Snapshots with other names (manual, another policy's) are
-// not the policy's to prune.
+// not the policy's to prune. (A label shared by two policies cannot be told
+// apart here: the caller does not prune then.)
 func replicaPrunePlan(snaps []string, label string, keep int, protect string) []string {
 	if keep < 1 {
 		return nil
 	}
 	var own []string
 	for _, s := range snaps {
-		if strings.HasPrefix(s, label+"-") {
+		if isPolicySnapName(s, label) {
 			own = append(own, s)
 		}
 	}

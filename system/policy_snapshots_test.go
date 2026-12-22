@@ -53,32 +53,32 @@ func TestClassifyTreeNeverSkipsThePolicyDataset(t *testing.T) {
 func TestPolicyPrunePlan(t *testing.T) {
 	out := "" +
 		// parent: 2 untagged (pre-tagging) + 3 tagged, keep 3 → oldest 2 go
-		"tank/a@auto-1\t1\t-\n" +
-		"tank/a@auto-2\t2\t-\n" +
-		"tank/a@auto-3\t3\tP1\n" +
-		"tank/a@auto-4\t4\tP1\n" +
-		"tank/a@auto-5\t5\tP1\n" +
+		"tank/a@auto-20261201-000000\t1\t-\n" +
+		"tank/a@auto-20261202-000000\t2\t-\n" +
+		"tank/a@auto-20261203-000000\t3\tP1\n" +
+		"tank/a@auto-20261204-000000\t4\tP1\n" +
+		"tank/a@auto-20261205-000000\t5\tP1\n" +
 		// another policy with the same label on the same dataset: never ours
-		"tank/a@auto-9\t9\tP2\n" +
+		"tank/a@auto-20261209-000000\t9\tP2\n" +
 		// manual snapshot: never ours
 		"tank/a@before-upgrade\t6\t-\n" +
 		// child: 4 tagged → oldest 1 goes; untagged child snapshot with our label stays
-		"tank/a/b@auto-2\t2\tP1\n" +
-		"tank/a/b@auto-3\t3\tP1\n" +
-		"tank/a/b@auto-4\t4\tP1\n" +
-		"tank/a/b@auto-5\t5\tP1\n" +
-		"tank/a/b@auto-0\t0\t-\n" +
+		"tank/a/b@auto-20261202-000000\t2\tP1\n" +
+		"tank/a/b@auto-20261203-000000\t3\tP1\n" +
+		"tank/a/b@auto-20261204-000000\t4\tP1\n" +
+		"tank/a/b@auto-20261205-000000\t5\tP1\n" +
+		"tank/a/b@auto-20261200-000000\t0\t-\n" +
 		// child with its own policy P3 and the same label: not ours
-		"tank/a/c@auto-1\t1\tP3\n" +
-		"tank/a/c@auto-2\t2\tP3\n" +
-		"tank/a/c@auto-3\t3\tP3\n" +
-		"tank/a/c@auto-4\t4\tP3\n" +
+		"tank/a/c@auto-20261201-000000\t1\tP3\n" +
+		"tank/a/c@auto-20261202-000000\t2\tP3\n" +
+		"tank/a/c@auto-20261203-000000\t3\tP3\n" +
+		"tank/a/c@auto-20261204-000000\t4\tP3\n" +
 		// child that only has 2 of ours: nothing to drop
-		"tank/a/d@auto-4\t4\tP1\n" +
-		"tank/a/d@auto-5\t5\tP1\n"
+		"tank/a/d@auto-20261204-000000\t4\tP1\n" +
+		"tank/a/d@auto-20261205-000000\t5\tP1\n"
 	got := policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 3, nil, nil)
 	sort.Strings(got)
-	want := []string{"tank/a/b@auto-2", "tank/a@auto-1", "tank/a@auto-2"}
+	want := []string{"tank/a/b@auto-20261202-000000", "tank/a@auto-20261201-000000", "tank/a@auto-20261202-000000"}
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("prune %v, want %v", got, want)
@@ -87,9 +87,9 @@ func TestPolicyPrunePlan(t *testing.T) {
 
 func TestPolicyPrunePlanLabelPrefixIsExact(t *testing.T) {
 	// label "auto" must not claim "autumn-…" snapshots
-	out := "tank/a@autumn-1\t1\t-\ntank/a@auto-1\t2\t-\ntank/a@auto-2\t3\t-\n"
+	out := "tank/a@autumn-20261201-000000\t1\t-\ntank/a@auto-20261201-000000\t2\t-\ntank/a@auto-20261202-000000\t3\t-\n"
 	got := policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 1, nil, nil)
-	if !reflect.DeepEqual(got, []string{"tank/a@auto-1"}) {
+	if !reflect.DeepEqual(got, []string{"tank/a@auto-20261201-000000"}) {
 		t.Fatalf("got %v", got)
 	}
 }
@@ -130,53 +130,53 @@ func TestBuildRestorePlan(t *testing.T) {
 // policy and a missing live list are left alone.
 func TestOrphanCandidates(t *testing.T) {
 	out := "" +
-		"tank/a@auto-1\t1\tOLD\n" + // deleted policy, our label → adopt
-		"tank/a@auto-2\t2\tP2\n" + // live policy → never
+		"tank/a@auto-20261201-000000\t1\tOLD\n" + // deleted policy, our label → adopt
+		"tank/a@auto-20261202-000000\t2\tP2\n" + // live policy → never
 		"tank/a@daily-1\t3\tOLD\n" + // other label → never
-		"tank/a@auto-3\t4\tP1\n" + // ours already
-		"tank/a/b@auto-1\t1\tOLD\n" + // included child → adopt
-		"tank/a/replica@auto-1\t1\tREMOTE\n" // not included → never
+		"tank/a@auto-20261203-000000\t4\tP1\n" + // ours already
+		"tank/a/b@auto-20261201-000000\t1\tOLD\n" + // included child → adopt
+		"tank/a/replica@auto-20261201-000000\t1\tREMOTE\n" // not included → never
 	snaps := parsePolicySnaps(out)
 	live := map[string]bool{"P1": true, "P2": true}
 	got := orphanCandidates(snaps, "tank/a", "auto", "P1", live, map[string]bool{"tank/a": true, "tank/a/b": true})
-	if !reflect.DeepEqual(got, []string{"tank/a@auto-1", "tank/a/b@auto-1"}) {
+	if !reflect.DeepEqual(got, []string{"tank/a@auto-20261201-000000", "tank/a/b@auto-20261201-000000"}) {
 		t.Fatalf("got %v", got)
 	}
 	if got := orphanCandidates(snaps, "tank/a", "auto", "P1", nil, nil); got != nil {
 		t.Fatalf("no live list must adopt nothing, got %v", got)
 	}
 	// Non-recursive: children are not included.
-	if got := orphanCandidates(snaps, "tank/a", "auto", "P1", live, nil); !reflect.DeepEqual(got, []string{"tank/a@auto-1"}) {
+	if got := orphanCandidates(snaps, "tank/a", "auto", "P1", live, nil); !reflect.DeepEqual(got, []string{"tank/a@auto-20261201-000000"}) {
 		t.Fatalf("non-recursive got %v", got)
 	}
 }
 
 func TestPolicyPrunePlanAdoptsOrphans(t *testing.T) {
 	out := "" +
-		"tank/a@auto-1\t1\tOLD\n" +
-		"tank/a@auto-2\t2\tOLD\n" +
-		"tank/a@auto-3\t3\tP1\n" +
-		"tank/a@auto-4\t4\tP1\n" +
-		"tank/a/b@auto-1\t1\tOLD\n" +
-		"tank/a/b@auto-4\t4\tP1\n"
-	adopt := map[string]bool{"tank/a@auto-1": true, "tank/a@auto-2": true, "tank/a/b@auto-1": true}
+		"tank/a@auto-20261201-000000\t1\tOLD\n" +
+		"tank/a@auto-20261202-000000\t2\tOLD\n" +
+		"tank/a@auto-20261203-000000\t3\tP1\n" +
+		"tank/a@auto-20261204-000000\t4\tP1\n" +
+		"tank/a/b@auto-20261201-000000\t1\tOLD\n" +
+		"tank/a/b@auto-20261204-000000\t4\tP1\n"
+	adopt := map[string]bool{"tank/a@auto-20261201-000000": true, "tank/a@auto-20261202-000000": true, "tank/a/b@auto-20261201-000000": true}
 	got := policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 1, adopt, nil)
 	sort.Strings(got)
-	want := []string{"tank/a/b@auto-1", "tank/a@auto-1", "tank/a@auto-2", "tank/a@auto-3"}
+	want := []string{"tank/a/b@auto-20261201-000000", "tank/a@auto-20261201-000000", "tank/a@auto-20261202-000000", "tank/a@auto-20261203-000000"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("prune %v, want %v", got, want)
 	}
 	// Without adoption the old-id snapshots stay (the #189 symptom).
 	got = policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 1, nil, nil)
-	if !reflect.DeepEqual(got, []string{"tank/a@auto-3"}) {
+	if !reflect.DeepEqual(got, []string{"tank/a@auto-20261203-000000"}) {
 		t.Fatalf("no-adopt prune %v", got)
 	}
 }
 
 func TestParseLocalTagged(t *testing.T) {
-	out := "tank/a@auto-1\tlocal\ntank/a/rep@auto-1\treceived\ntank/a@manual\t-\n"
+	out := "tank/a@auto-20261201-000000\tlocal\ntank/a/rep@auto-20261201-000000\treceived\ntank/a@manual\t-\n"
 	got := parseLocalTagged(out)
-	if !got["tank/a@auto-1"] || got["tank/a/rep@auto-1"] || got["tank/a@manual"] {
+	if !got["tank/a@auto-20261201-000000"] || got["tank/a/rep@auto-20261201-000000"] || got["tank/a@manual"] {
 		t.Fatalf("got %v", got)
 	}
 }
@@ -198,16 +198,40 @@ func TestClassifyTreeSkipsMemOverflowVolume(t *testing.T) {
 
 // #211: the base a replication needs survives retention, on top of `keep`.
 func TestPolicyPrunePlanKeepsReplicationBase(t *testing.T) {
-	out := "tank/a@auto-1\t1\tP1\ntank/a@auto-2\t2\tP1\ntank/a@auto-3\t3\tP1\ntank/a@auto-4\t4\tP1\n" +
-		"tank/a/b@auto-2\t2\tP1\ntank/a/b@auto-3\t3\tP1\ntank/a/b@auto-4\t4\tP1\n"
-	got := policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 2, nil, map[string]bool{"auto-2": true})
+	out := "tank/a@auto-20261201-000000\t1\tP1\ntank/a@auto-20261202-000000\t2\tP1\ntank/a@auto-20261203-000000\t3\tP1\ntank/a@auto-20261204-000000\t4\tP1\n" +
+		"tank/a/b@auto-20261202-000000\t2\tP1\ntank/a/b@auto-20261203-000000\t3\tP1\ntank/a/b@auto-20261204-000000\t4\tP1\n"
+	got := policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 2, nil, map[string]bool{"auto-20261202-000000": true})
 	sort.Strings(got)
-	if want := []string{"tank/a@auto-1"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"tank/a@auto-20261201-000000"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("prune %v, want %v (auto-2 is the replication base, here and in the child)", got, want)
 	}
 	// Without protection the base goes, which is the #211 failure.
 	got = policyPrunePlan(parsePolicySnaps(out), "tank/a", "auto", "P1", 2, nil, nil)
 	if len(got) != 3 {
 		t.Fatalf("unprotected prune %v", got)
+	}
+}
+
+// Label "auto" is also the start of "auto-weekly-…" and of a name typed by
+// hand: neither is this policy's to take over or delete.
+func TestPolicyPrune_LabelPrefixOfAnother(t *testing.T) {
+	snaps := parsePolicySnaps("tank/a@auto-weekly-20261201-000000\t1\tOLD\n" +
+		"tank/a@auto-weekly-20261202-000000\t2\t-\n" +
+		"tank/a@auto-before-upgrade\t3\t-\n" +
+		"tank/a@auto-20261203-000000\t4\tOLD\n" +
+		"tank/a@auto-20261204-000000\t5\t-\n" +
+		"tank/a@auto-20261205-000000\t6\tP1\n")
+	cand := orphanCandidates(snaps, "tank/a", "auto", "P1", map[string]bool{"P1": true}, nil)
+	if !reflect.DeepEqual(cand, []string{"tank/a@auto-20261203-000000"}) {
+		t.Fatalf("adopts %v", cand)
+	}
+	got := policyPrunePlan(snaps, "tank/a", "auto", "P1", 1, map[string]bool{cand[0]: true}, nil)
+	if want := []string{"tank/a@auto-20261203-000000", "tank/a@auto-20261204-000000"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("prunes %v, want %v", got, want)
+	}
+	// Its own by tag, taken before the label was shortened: still pruned.
+	own := parsePolicySnaps("tank/a@auto-weekly-20261201-000000\t1\tP1\ntank/a@auto-20261205-000000\t2\tP1\n")
+	if got := policyPrunePlan(own, "tank/a", "auto", "P1", 1, nil, nil); len(got) != 1 {
+		t.Fatalf("own renamed: prunes %v", got)
 	}
 }

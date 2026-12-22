@@ -46,8 +46,8 @@ name: Appliance image
 
 env:
   APPLIANCE_UBUNTU_VERSION: "26.04.1"
-  APPLIANCE_BUILD: "22"
-  APPLIANCE_INCUS_VERSION: "7.7"
+  APPLIANCE_BUILD: "23"
+  APPLIANCE_INCUS_VERSION: "7.8"
   APPLIANCE_REPO: macgaver/znas-usb-appliance
 
 on:

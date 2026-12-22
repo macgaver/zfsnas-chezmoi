@@ -181,6 +181,7 @@ func HandleSDNIDSClearAlerts(appCfg *config.AppConfig) http.HandlerFunc {
 			if d, err := st.LoadDraft(); err == nil && d != nil && d.Config != nil {
 				list = append(list, d.Config.IDS.Suppressed...)
 			}
+			system.SDNIDSRelayRefresh() // judge on the current setting
 			// …and the web proxy's relayed decode alerts, filtered from now on
 			drop = func(g ids.Group) bool {
 				return sdnIDSSuppressedBy(list, g) || system.SDNIDSRelayNoise(g.Category, g.Src, g.Dst)

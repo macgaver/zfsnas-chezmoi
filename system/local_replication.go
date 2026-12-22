@@ -31,6 +31,11 @@ func RunLocalReplication(sourceDataset, fullSnapName, destDataset, lastSnap stri
 	if err != nil {
 		return "", err
 	}
+	defer func() {
+		if err != nil {
+			replUndoClear("", destDataset, plan, send)
+		}
+	}()
 	if plan.Mode == replUpToDate {
 		return snapSuffix, nil
 	}

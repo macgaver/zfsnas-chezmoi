@@ -186,9 +186,9 @@ func parsePolicySnaps(out string) []policySnap {
 }
 
 // policyPrunePlan picks the snapshots a policy's retention removes:
-//   - on the policy's dataset: its "<label>-…" snapshots that are tagged with
-//     this policy or untagged (taken before tagging existed), keeping the
-//     newest keep;
+//   - on the policy's dataset: its "<label>-…" snapshots tagged with this
+//     policy, and the untagged ones named exactly "<label>-<time>" (taken
+//     before tagging existed), keeping the newest keep;
 //   - on every other dataset below it: only the snapshots tagged with this
 //     policy, keeping the newest keep on each;
 //   - anywhere: the snapshots listed in adopt (left behind by a deleted
@@ -203,7 +203,11 @@ func policyPrunePlan(snaps []policySnap, dataset, label, policyID string, keep i
 	for _, s := range snaps {
 		ours := adopt[s.Name]
 		if !ours && s.Dataset == dataset {
-			ours = snapLabelled(s, label) && (s.Policy == "" || s.Policy == policyID)
+			if s.Policy == "" {
+				ours = isPolicySnapName(s.SnapName, label)
+			} else {
+				ours = s.Policy == policyID && snapLabelled(s, label)
+			}
 		} else if !ours {
 			ours = policyID != "" && s.Policy == policyID
 		}
@@ -234,13 +238,16 @@ func policyPrunePlan(snaps []policySnap, dataset, label, policyID string, keep i
 	return drop
 }
 
+// snapLabelled is only for snapshots known to be the policy's own by their
+// tag. For any other, isPolicySnapName: "auto-" also starts "auto-weekly-…"
+// and a manual "auto-before-upgrade".
 func snapLabelled(s policySnap, label string) bool {
 	return s.SnapName == label || strings.HasPrefix(s.SnapName, label+"-")
 }
 
 // orphanCandidates lists the snapshots a policy may take over: tagged with a
 // policy that no longer exists (deleted, or deleted and re-created with a new
-// id — issue #189), carrying this policy's label, on a dataset the policy
+// id — issue #189), named exactly as this policy names its own, on a dataset the policy
 // snapshots (its own, or an included child when recursive). Without a live
 // list nothing is adopted. The caller still checks that the tag was set on
 // this host (see localTagged): a received snapshot keeps the sender's tag.
@@ -250,7 +257,7 @@ func orphanCandidates(snaps []policySnap, dataset, label, policyID string, live,
 	}
 	var out []string
 	for _, s := range snaps {
-		if s.Policy == "" || s.Policy == policyID || live[s.Policy] || !snapLabelled(s, label) {
+		if s.Policy == "" || s.Policy == policyID || live[s.Policy] || !isPolicySnapName(s.SnapName, label) {
 			continue
 		}
 		if s.Dataset == dataset || included[s.Dataset] {

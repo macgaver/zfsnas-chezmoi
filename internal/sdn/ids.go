@@ -317,10 +317,11 @@ logging:
 af-packet:
 `, p.Socket)
 	for i, dev := range c.IDSDevices() {
-		// checksum-checks: no: the kernel already dropped packets with a bad
-		// checksum before they matter; what the capture sees on PPPoE, VPN
+		// checksum-checks: no: what the capture sees on PPPoE, VPN
 		// (GRO-merged WireGuard) or offloading NICs is often not final yet,
 		// and validating it again only raises "invalid checksum" alerts.
+		// The cost: a segment with a wrong checksum, which the receiver drops,
+		// is still inspected as part of its stream.
 		fmt.Fprintf(&b, "  - interface: %s\n    cluster-id: %d\n    cluster-type: cluster_flow\n    defrag: yes\n    tpacket-v3: yes\n    checksum-checks: no\n", dev, 99-i)
 	}
 	b.WriteString(`app-layer:

@@ -2,6 +2,7 @@ package system
 
 import (
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,10 +17,15 @@ func TestSDNIDSRelayNoise(t *testing.T) {
 	st := sdn.Store{Dir: dir}
 	old, oldAddr := sdnConfigDir, sdnIDSProxyAddr
 	sdnConfigDir = dir
-	t.Cleanup(func() { sdnConfigDir, sdnIDSProxyAddr = old, oldAddr; sdnIDSRelay.at = time.Time{} })
+	t.Cleanup(func() {
+		sdnConfigDir, sdnIDSProxyAddr = old, oldAddr
+		sdnIDSRelay.mu.Lock()
+		sdnIDSRelay.at, sdnIDSRelay.on, sdnIDSRelay.refreshing = time.Time{}, false, false
+		sdnIDSRelay.mu.Unlock()
+	})
 	proxy, ok := netip.MustParseAddr("10.0.3.10"), true
 	sdnIDSProxyAddr = func() (netip.Addr, bool) { return proxy, ok }
-	fresh := func() { sdnIDSRelay.at = time.Time{} }
+	fresh := SDNIDSRelayRefresh
 
 	c := &sdn.Config{}
 	c.IDS.Enabled = true
@@ -54,4 +60,54 @@ func TestSDNIDSRelayNoise(t *testing.T) {
 	if SDNIDSRelayNoise(ids.CategoryDecode, "10.0.3.10", "10.0.7.4") {
 		t.Fatal("without a web proxy nothing is dropped")
 	}
+}
+
+// A stuck Incus (the address lookup never returns) must not block the loop
+// that reads the alerts, nor start one lookup per alert.
+func TestSDNIDSRelayNoise_StuckLookup(t *testing.T) {
+	dir := t.TempDir()
+	old, oldAddr := sdnConfigDir, sdnIDSProxyAddr
+	sdnConfigDir = dir
+	c := &sdn.Config{}
+	if err := (sdn.Store{Dir: dir}).SaveConfirmed(c); err != nil {
+		t.Fatal(err)
+	}
+	release, finished := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	sdnIDSProxyAddr = func() (netip.Addr, bool) {
+		calls.Add(1)
+		<-release
+		close(finished)
+		return netip.Addr{}, false
+	}
+	sdnIDSRelay.mu.Lock()
+	sdnIDSRelay.at, sdnIDSRelay.on, sdnIDSRelay.refreshing = time.Time{}, false, false
+	sdnIDSRelay.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		for i := 0; i < 100; i++ {
+			SDNIDSRelayNoise(ids.CategoryDecode, "10.0.3.10", "10.0.7.4")
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Error("the alert loop waits for the lookup")
+	}
+	close(release)
+	<-finished
+	for { // let the refresh store its result before restoring the globals
+		sdnIDSRelay.mu.Lock()
+		busy := sdnIDSRelay.refreshing
+		sdnIDSRelay.mu.Unlock()
+		if !busy {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("%d lookups at once", n)
+	}
+	sdnConfigDir, sdnIDSProxyAddr = old, oldAddr
 }

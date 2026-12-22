@@ -207,22 +207,25 @@ func HandleUpdateSMBGlobalConfig(appCfg *config.AppConfig) http.HandlerFunc {
 	}
 }
 
-// smbHomeUsernames returns the usernames of all users with SMBHomeFolder enabled.
 // UpgradeSMBLocalMaster: an smb.conf written before the master-browser
 // setting has no "local master" line, so nmbd still joined the election.
-// Rewrite the managed [global] once with the configured value (default: not
-// master) and restart a running nmbd so it gives the role up. A no-op once
-// the line is there, or when ZNAS has not set Samba up.
+// Add that one line with the configured value (default: not master) and
+// restart a running nmbd so it gives the role up. The rest of the file is left
+// as it is: rebuilding the block here would drop [homes] while the pool is not
+// imported yet. Services the admin stopped stay stopped. A no-op once the line
+// is there, or when ZNAS has not set Samba up.
 func UpgradeSMBLocalMaster(appCfg *config.AppConfig) {
 	if !system.IsSambaInstalled() || !system.SmbConfNeedsLocalMaster() {
 		return
 	}
-	if err := system.ApplySmbGlobal(config.Dir(), appCfg.MaxSmbdProcesses, appCfg.SMBWorkgroup, appCfg.SMBCustomGlobal, appCfg.SMBHomeDataset, smbHomeUsernames(), appCfg.SMBCleanDefaults, appCfg.SMBSocketOptions, appCfg.SMBLocalMaster); err != nil {
+	if err := system.AddSmbLocalMaster(appCfg.SMBLocalMaster); err != nil {
 		log.Printf("WARNING: smb.conf local master upgrade: %v", err)
 		return
 	}
-	if err := system.ReloadSamba(); err != nil {
-		log.Printf("WARNING: smb.conf local master upgrade: reload: %v", err)
+	if system.SambaStatus() == "active" { // ReloadSamba would start a stopped one
+		if err := system.ReloadSamba(); err != nil {
+			log.Printf("WARNING: smb.conf local master upgrade: reload: %v", err)
+		}
 	}
 	if err := system.RestartNmbdIfRunning(); err != nil {
 		log.Printf("WARNING: smb.conf local master upgrade: %v", err)
@@ -230,6 +233,7 @@ func UpgradeSMBLocalMaster(appCfg *config.AppConfig) {
 	log.Printf("smb.conf: master-browser setting added (local master = %v)", appCfg.SMBLocalMaster)
 }
 
+// smbHomeUsernames returns the usernames of all users with SMBHomeFolder enabled.
 func smbHomeUsernames() []string {
 	users, err := config.LoadUsers()
 	if err != nil {

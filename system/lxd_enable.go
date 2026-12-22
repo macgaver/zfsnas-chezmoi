@@ -146,23 +146,24 @@ func lxdBinaryPath() string {
 // Networking" button on the Network row — set when netplan is the only
 // network configuration on the host (see netplan_migrate.go).
 type LXDEnablePrereqResult struct {
-	SudoAllOK     bool     `json:"sudo_all_ok"`
-	SudoersOK     bool     `json:"sudoers_ok"`
-	StaticIPOK    bool     `json:"static_ip_ok"`
-	NetworkOK     bool     `json:"network_ok"`
-	NetworkCanFix bool     `json:"network_can_fix,omitempty"`
-	OSSupported   bool     `json:"os_supported"`
-	HardwareOK    bool     `json:"hardware_ok"`
-	HasPools      bool     `json:"has_pools"`
-	AllOK         bool     `json:"all_ok"`
-	SudoAllNote   string   `json:"sudo_all_note,omitempty"`
-	SudoersNote   string   `json:"sudoers_note,omitempty"`
-	StaticIPNote  string   `json:"static_ip_note,omitempty"`
-	NetworkNote   string   `json:"network_note,omitempty"`
-	OSNote        string   `json:"os_note,omitempty"`
-	HardwareNote  string   `json:"hardware_note,omitempty"`
-	PoolsNote     string   `json:"pools_note,omitempty"`
-	ZFSPools      []string `json:"zfs_pools"`
+	SudoAllOK        bool     `json:"sudo_all_ok"`
+	SudoersOK        bool     `json:"sudoers_ok"`
+	StaticIPOK       bool     `json:"static_ip_ok"`
+	NetworkOK        bool     `json:"network_ok"`
+	NetworkCanFix    bool     `json:"network_can_fix,omitempty"`
+	OSSupported      bool     `json:"os_supported"`
+	HardwareOK       bool     `json:"hardware_ok"`
+	HasPools         bool     `json:"has_pools"`
+	AllOK            bool     `json:"all_ok"`
+	SudoAllNote      string   `json:"sudo_all_note,omitempty"`
+	SudoersNote      string   `json:"sudoers_note,omitempty"`
+	StaticIPNote     string   `json:"static_ip_note,omitempty"`
+	NetworkNote      string   `json:"network_note,omitempty"`
+	NetworkMigrating bool     `json:"network_migrating,omitempty"`
+	OSNote           string   `json:"os_note,omitempty"`
+	HardwareNote     string   `json:"hardware_note,omitempty"`
+	PoolsNote        string   `json:"pools_note,omitempty"`
+	ZFSPools         []string `json:"zfs_pools"`
 }
 
 // LXDEnableStepStatus tracks one step of the enablement job.
@@ -266,10 +267,14 @@ func LXDEnableCheckPrereqs() LXDEnablePrereqResult {
 	// have the dormant YAMLs sitting in /etc/netplan/. Hard-failing in
 	// that case sends users in circles after a successful migration +
 	// uninstall + re-enable cycle.
-	_, ifupErr := os.Stat("/etc/network/interfaces")
+	ifupFile, ifupNICs := ifupdownConfigured("/etc/network")
 	netplanFiles, _ := filepath.Glob("/etc/netplan/*.yaml")
 	res.NetworkOK, res.NetworkNote, res.NetworkCanFix = networkPrereq(
-		ifupErr == nil, ifupdownInstalled(), len(netplanFiles) > 0, netplanIsAuthoritative(), systemdNetworkdActive())
+		ifupFile && (ifupNICs || !networkdHasConfig()), ifupdownInstalled(), len(netplanFiles) > 0, netplanIsAuthoritative(), systemdNetworkdActive())
+	var lastErr string
+	if res.NetworkMigrating, lastErr = netMigrationState(); lastErr != "" && !res.NetworkOK {
+		res.NetworkNote = "The last migration attempt failed: " + lastErr + ". " + res.NetworkNote
+	}
 
 	// 3. OS is a *real* Debian 13+, or Ubuntu ≥ 26.04 (both first-class
 	// supported). Proxmox VE reports ID=debian in /etc/os-release but ships a
@@ -480,9 +485,38 @@ func GetEnableNetConfig() (*EnableNetConfig, error) {
 	}, nil
 }
 
+// ifupdownConfigured: /etc/network/interfaces exists, and it (or a file it
+// includes from interfaces.d) names a real port. The file the ifupdown package
+// creates only includes that empty folder: it configures nothing.
+func ifupdownConfigured(dir string) (file, nics bool) {
+	data, err := os.ReadFile(filepath.Join(dir, "interfaces"))
+	if err != nil {
+		return !os.IsNotExist(err), !os.IsNotExist(err)
+	}
+	more, _ := filepath.Glob(filepath.Join(dir, "interfaces.d", "*"))
+	for _, p := range more {
+		if b, err := os.ReadFile(p); err == nil {
+			data = append(append(data, '\n'), b...)
+		}
+	}
+	return true, len(ifupdownFileNICs(string(data))) > 0
+}
+
+// networkdHasConfig: systemd-networkd runs with something to configure, from
+// netplan or from its own files. An interfaces file that names no port does
+// not count next to it.
+func networkdHasConfig() bool {
+	if netplanIsAuthoritative() {
+		return true
+	}
+	own, _ := filepath.Glob("/etc/systemd/network/*.network")
+	return len(own) > 0 && systemdNetworkdActive()
+}
+
 // networkPrereq decides the Network row of the enable prerequisites:
 // ok, the note to show, and whether "Switch to systemd Networking" can fix it.
-// ifupFile: /etc/network/interfaces exists; ifupInstalled: ifupdown (or a
+// ifupFile: /etc/network/interfaces exists (and is not an empty one next to a
+// live netplan or systemd-networkd, see the caller); ifupInstalled: ifupdown (or a
 // replacement) is installed to apply it; netplanActive: netplan is live
 // (rendered by systemd-networkd or NetworkManager).
 func networkPrereq(ifupFile, ifupInstalled, hasNetplan, netplanActive, networkdActive bool) (ok bool, note string, canFix bool) {

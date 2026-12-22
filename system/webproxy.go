@@ -130,7 +130,11 @@ func webProxyAddCertFiles(configDir string, r *webproxy.Rendered) error {
 
 // webProxyInstanceIP returns an instance's current global IPv4.
 var webProxyInstanceIP = func(name string) (netip.Addr, bool) {
-	out, err := exec.Command("incus", "query", "/1.0/instances/"+name+"/state").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "incus", "query", "/1.0/instances/"+name+"/state")
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
 	if err != nil {
 		return netip.Addr{}, false
 	}

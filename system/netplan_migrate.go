@@ -30,11 +30,13 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -649,7 +651,15 @@ func renderInterfacesFile(devices []liveDeviceSnapshot) string {
 		// and no /run/network/ifstate lock contention. `auto` is also required
 		// for the later bridge/VLAN stanzas (their pre-up `ip link add` must
 		// run from networking.service), so we keep one consistent keyword.
-		b.WriteString(fmt.Sprintf("auto %s\n", d.Name))
+		//
+		// Except a port without an address (no cable): dhcpcd waits 30 s for a
+		// link on each one, at every boot, before the server is online.
+		if d.IPv4 == "" {
+			b.WriteString("# " + d.Name + " had no address when migrated: not started at boot, where waiting for\n")
+			b.WriteString("# its cable would delay the server. To use it: add \"auto " + d.Name + "\", then ifup " + d.Name + "\n")
+		} else {
+			b.WriteString(fmt.Sprintf("auto %s\n", d.Name))
+		}
 		if d.IsDHCP || d.IPv4 == "" {
 			// DHCP path: deliberately omit `dns-nameservers`. The
 			// installed dhcpcd exit-hook pushes the DHCP-supplied
@@ -681,9 +691,43 @@ func renderInterfacesFile(devices []liveDeviceSnapshot) string {
 
 // MigrateNetplanToIfupdown runs the full migration and streams progress.
 // stream is called with single short lines (newline-free). On any error
-// the function rolls back what it can and returns the error; the caller
-// (HTTP handler) just relays the error to the user.
+// the function rolls back what it changed and returns the error; the caller
+// (HTTP handler) just relays the error to the user. The result is also kept
+// for the prerequisites page: the browser often loses its connection while
+// the network restarts, and would otherwise never learn why it failed.
 func MigrateNetplanToIfupdown(stream func(string)) error {
+	netMigration.Lock()
+	if netMigration.running {
+		netMigration.Unlock()
+		return fmt.Errorf("a network migration is already running")
+	}
+	netMigration.running, netMigration.lastErr = true, ""
+	netMigration.Unlock()
+	err := migrateNetplanToIfupdown(stream)
+	netMigration.Lock()
+	defer netMigration.Unlock()
+	netMigration.running = false
+	if err != nil {
+		netMigration.lastErr = err.Error()
+	}
+	return err
+}
+
+var netMigration struct {
+	sync.Mutex
+	running bool
+	lastErr string
+}
+
+// netMigrationState reports whether a migration is running and why the last
+// one failed ("" when it did not, or since the portal started).
+func netMigrationState() (running bool, lastErr string) {
+	netMigration.Lock()
+	defer netMigration.Unlock()
+	return netMigration.running, netMigration.lastErr
+}
+
+func migrateNetplanToIfupdown(stream func(string)) error {
 	log := func(s string) {
 		if stream != nil {
 			stream(s)
@@ -722,11 +766,60 @@ func MigrateNetplanToIfupdown(stream func(string)) error {
 	}
 
 	log("Snapshotting live IP / route / DNS state…")
+	if !viaNM && len(scan.Files) > 0 {
+		// The rollback of ZNAS 6.12.21 and earlier left systemd-networkd
+		// without the files netplan generates for it: ports have then lost
+		// their address although netplan still holds it. Bring them back first.
+		if gen, _ := filepath.Glob("/run/systemd/network/*netplan*"); len(gen) == 0 {
+			log("  systemd-networkd lost its netplan settings: applying netplan again first…")
+			if out, err := exec.Command("sudo", "/usr/sbin/netplan", "apply").CombinedOutput(); err != nil {
+				return fmt.Errorf("netplan apply: %s", strings.TrimSpace(string(out)))
+			}
+			var plugged []string
+			for _, d := range scan.Devices {
+				if hasCarrier(d) {
+					plugged = append(plugged, d)
+				}
+			}
+			waitDevicesIPv4(plugged, 15*time.Second)
+		}
+	}
 	snap, err := snapshotLiveNet(scan.Devices)
 	if err != nil {
 		return err
 	}
+	// Only the ports that hold an address now can be expected to hold one
+	// afterwards. The installer lists every port in netplan, unplugged ones
+	// included (issue #215).
+	had := devicesWithIPv4(snap)
+	if len(had) == 0 {
+		return fmt.Errorf("none of the ports in the network configuration (%s) has an IPv4 address: nothing was changed. Check the cables first",
+			strings.Join(scan.Devices, ", "))
+	}
+	for i := range snap {
+		// A fixed address that is not live (no cable) is still the user's
+		// setting: keep it, never turn the port into a DHCP one.
+		d := &snap[i]
+		if d.IPv4 != "" || len(scan.Files) == 0 {
+			continue
+		}
+		out, err := exec.Command("sudo", "/usr/sbin/netplan", "get", "ethernets."+d.Name+".addresses").Output()
+		if err != nil {
+			continue
+		}
+		if d.IPv4 = firstIPv4CIDR(string(out)); d.IPv4 == "" {
+			continue
+		}
+		if hasCarrier(d.Name) {
+			return fmt.Errorf("%s has the address %s in netplan but does not hold it now: nothing was changed. Run \"sudo netplan apply\" or restart the server, then try again", d.Name, d.IPv4)
+		}
+		log(fmt.Sprintf("  ⚠ %s is unplugged: its address %s is kept, without gateway or routes", d.Name, d.IPv4))
+	}
 	for _, d := range snap {
+		if d.IPv4 == "" {
+			log(fmt.Sprintf("  %s — no address (cable unplugged?): kept, but not started at boot so it cannot delay it", d.Name))
+			continue
+		}
 		mode := "dhcp"
 		if !d.IsDHCP && d.IPv4 != "" {
 			mode = "static " + d.IPv4
@@ -737,11 +830,14 @@ func MigrateNetplanToIfupdown(stream func(string)) error {
 		log(fmt.Sprintf("  %s — %s, mtu=%d, dns=%v", d.Name, mode, d.MTU, d.DNS))
 	}
 
+	undo := newNetMigrationUndo(viaNM, scan.Files, had)
+
 	// Step 1: install ifupdown if missing.
 	if !pkgInstalled("ifupdown") {
 		log("Installing ifupdown package…")
 		if out, err := exec.Command("sudo", "/usr/bin/apt-get", "install", "-y", "ifupdown").CombinedOutput(); err != nil {
-			return fmt.Errorf("apt-get install ifupdown: %s", strings.TrimSpace(string(out)))
+			log(indent(string(out), "    | "))
+			return fmt.Errorf("could not install the ifupdown package (%s); the network was not changed", aptErrorLine(string(out), err))
 		}
 	} else {
 		log("ifupdown already installed.")
@@ -762,13 +858,13 @@ func MigrateNetplanToIfupdown(stream func(string)) error {
 	log("New /etc/network/interfaces:\n" + indent(newContent, "    | "))
 
 	const targetPath = "/etc/network/interfaces"
-	var backupPath string
 	if existing, err := os.ReadFile(targetPath); err == nil {
-		backupPath = fmt.Sprintf("%s.pre-znas-%d", targetPath, time.Now().Unix())
+		backupPath := fmt.Sprintf("%s.pre-znas-%d", targetPath, time.Now().Unix())
 		log("Backing up existing " + targetPath + " → " + backupPath)
 		if err := writeRoot(backupPath, existing, 0o644); err != nil {
 			return fmt.Errorf("backup %s: %w", targetPath, err)
 		}
+		undo.interfaces = existing
 	}
 
 	log("Writing " + targetPath + "…")
@@ -791,16 +887,12 @@ func MigrateNetplanToIfupdown(stream func(string)) error {
 		// running for anything else. systemd-networkd is not involved.
 		log("Telling NetworkManager to leave " + strings.Join(scan.Devices, ", ") + " to ifupdown → " + nmUnmanagedConfPath)
 		if err := writeRoot(nmUnmanagedConfPath, []byte(nmUnmanagedConf(scan.Devices)), 0o644); err != nil {
-			rollbackInterfaces(targetPath, backupPath)
+			undo.run(log)
 			return fmt.Errorf("write %s: %w", nmUnmanagedConfPath, err)
 		}
 		if out, err := exec.Command("sudo", "/usr/bin/systemctl", "reload", "NetworkManager").CombinedOutput(); err != nil {
 			log("  systemctl reload NetworkManager: " + strings.TrimSpace(string(out)) + " (continuing)")
 		}
-	}
-	rollbackNet := rollbackNetworkd
-	if viaNM {
-		rollbackNet = func() { rollbackNetworkManager(scan.Files) }
 	}
 	if !viaNM {
 		disableNetworkd(log)
@@ -825,8 +917,7 @@ func MigrateNetplanToIfupdown(stream func(string)) error {
 		if out, err := exec.Command("sudo", "/usr/bin/mv", p, dst).CombinedOutput(); err != nil {
 			// Hard failure — without this rename, a future netplan apply
 			// would clobber our config.
-			rollbackInterfaces(targetPath, backupPath)
-			rollbackNet()
+			undo.run(log)
 			return fmt.Errorf("mv %s: %s", p, strings.TrimSpace(string(out)))
 		}
 	}
@@ -842,7 +933,7 @@ func MigrateNetplanToIfupdown(stream func(string)) error {
 	// Step 5: drop a cloud-init disable file (if cloud-init is installed)
 	// so the next reboot doesn't regenerate /etc/netplan/50-cloud-init.yaml.
 	if _, err := os.Stat("/etc/cloud/cloud.cfg.d"); err == nil {
-		const disableFile = "/etc/cloud/cloud.cfg.d/99-znas-disable-network-config.cfg"
+		const disableFile = cloudInitNetOffPath
 		log("Disabling cloud-init network management → " + disableFile)
 		body := "# Written by ZNAS during netplan→ifupdown migration.\nnetwork: {config: disabled}\n"
 		if err := writeRoot(disableFile, []byte(body), 0o644); err != nil {
@@ -915,6 +1006,8 @@ func MigrateNetplanToIfupdown(stream func(string)) error {
 		log("  systemctl enable networking: " + strings.TrimSpace(string(out)))
 	}
 
+	forgetIfupState()
+
 	// Flush each managed interface's IPv4 addresses + routes before
 	// `ifup -a` runs. Without this, the addresses configured by netplan
 	// (and not always reaped when systemd-networkd stops, especially for
@@ -930,29 +1023,27 @@ func MigrateNetplanToIfupdown(stream func(string)) error {
 	}
 
 	log("Starting networking.service — your shell or HTTPS session may briefly hiccup…")
-	if out, err := exec.Command("sudo", "/usr/bin/systemctl", "start", "networking").CombinedOutput(); err != nil {
-		// On many Ubuntu installs `systemctl start networking` returns
+	// restart, not start: installing ifupdown, or an earlier attempt, can leave
+	// the unit "active" already, and start would then bring nothing up.
+	if out, err := exec.Command("sudo", "/usr/bin/systemctl", "restart", "networking").CombinedOutput(); err != nil {
+		// On many Ubuntu installs `systemctl restart networking` returns
 		// non-zero because some interface failed (loopback already up,
 		// etc.) but the device we care about IS up. Verify before we
 		// roll back.
-		log("  systemctl start networking returned an error: " + strings.TrimSpace(string(out)))
+		log("  systemctl restart networking returned an error: " + strings.TrimSpace(string(out)))
 	}
 
-	// Step 7: verify the managed devices still hold an IPv4 address.
-	// Give ifupdown's dhclient a moment to finish.
-	time.Sleep(3 * time.Second)
-	bad := devicesMissingIPv4(scan.Devices)
-	if len(bad) > 0 {
+	// Step 7: verify that the devices that had an IPv4 address have one again.
+	if bad := waitDevicesIPv4(had, 20*time.Second); len(bad) > 0 {
 		log("Verification failed — interface(s) lost their IPv4: " + strings.Join(bad, ", "))
-		log("Rolling back…")
-		rollbackInterfaces(targetPath, backupPath)
-		// Restore the netplan YAMLs.
-		for _, p := range scan.Files {
-			exec.Command("sudo", "/usr/bin/mv", p+".znas-disabled", p).Run() //nolint:errcheck
+		if out, err := exec.Command("sudo", "/usr/bin/journalctl", "-u", "networking", "-n", "15", "--no-pager", "-o", "cat").Output(); err == nil {
+			log("Last messages of networking.service:\n" + indent(string(out), "    | "))
 		}
-		rollbackNet()
-		return fmt.Errorf("ifupdown could not bring up %s — original network config restored",
-			strings.Join(bad, ", "))
+		msg := fmt.Sprintf("%s had an address before and got none from ifupdown", strings.Join(bad, ", "))
+		if still := undo.run(log); len(still) > 0 {
+			return fmt.Errorf("%s. The original network configuration was restored, but %s has no address yet", msg, strings.Join(still, ", "))
+		}
+		return fmt.Errorf("%s. The original network configuration was restored; you can try again", msg)
 	}
 
 	log("✓ Migration complete. /etc/network/interfaces is now authoritative.")
@@ -994,7 +1085,7 @@ func disableNetworkd(log func(string)) {
 	// enough on Ubuntu 26.04: network-online.target still pulls wait-online,
 	// which Requires= networkd and so brings it back at boot (and hangs boot
 	// ~2 min). Masking severs that chain for good — neither unit can be started
-	// or pulled in. Rollback (rollbackNetworkd) unmasks them.
+	// or pulled in. Rollback (unmaskNetworkd) unmasks them.
 	log("Masking systemd-networkd + wait-online so boot can't wait on or revive them…")
 	for _, u := range []string{"systemd-networkd-wait-online.service", "systemd-networkd.service"} {
 		if out, err := exec.Command("sudo", "/usr/bin/systemctl", "mask", u).CombinedOutput(); err != nil {
@@ -1025,19 +1116,149 @@ func nmUnmanagedConf(devs []string) string {
 		"[keyfile]\nunmanaged-devices=" + strings.Join(parts, ";") + "\n"
 }
 
-// rollbackNetworkManager gives the NICs back to NetworkManager: our conf.d
-// file removed, the netplan files restored and applied.
-func rollbackNetworkManager(files []string) {
-	undoIfupdownHardening()
+// forgetIfupState takes down whatever ifupdown believes is up. systemd skips
+// the unit's stop command when its start failed, so ports brought up by a
+// failed attempt stay listed in /run/network/ifstate and the next "ifup -a"
+// would skip them, leaving them without an address.
+func forgetIfupState() {
+	exec.Command("sudo", "/usr/sbin/ifdown", "-a", "--force", "--exclude=lo").Run() //nolint:errcheck
+}
+
+// netMigrationUndo holds what the migration changes, as it was before, so a
+// failure gives the server back exactly the network setup it had.
+type netMigrationUndo struct {
+	viaNM      bool
+	yamls      []string          // netplan files renamed by the migration
+	had        []string          // devices that had an IPv4 address
+	interfaces []byte            // previous /etc/network/interfaces, nil = none
+	files      map[string][]byte // other files written, previous content, nil = none
+	resolvLink string            // /etc/resolv.conf was this symlink
+}
+
+const cloudInitNetOffPath = "/etc/cloud/cloud.cfg.d/99-znas-disable-network-config.cfg"
+
+func newNetMigrationUndo(viaNM bool, yamls, had []string) *netMigrationUndo {
+	u := &netMigrationUndo{viaNM: viaNM, yamls: yamls, had: had, files: map[string][]byte{}}
+	paths := []string{"/etc/dhcpcd.conf", dhcpcdResolvedHookPath, cloudInitNetOffPath}
+	if link, err := os.Readlink("/etc/resolv.conf"); err == nil {
+		u.resolvLink = link
+	} else {
+		paths = append(paths, "/etc/resolv.conf")
+	}
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil && !os.IsNotExist(err) {
+			continue // unreadable: leave it alone rather than delete it
+		}
+		u.files[p] = data
+	}
+	return u
+}
+
+// run puts everything back and returns the devices still without an address.
+func (u *netMigrationUndo) run(log func(string)) []string {
+	log("Rolling back…")
+	// First: ifdown stops the DHCP clients ifupdown started and removes its
+	// addresses; it needs the interfaces file they were started from.
+	exec.Command("sudo", "/usr/bin/systemctl", "stop", "networking").Run()    //nolint:errcheck
 	exec.Command("sudo", "/usr/bin/systemctl", "disable", "networking").Run() //nolint:errcheck
-	exec.Command("sudo", "/usr/bin/rm", "-f", nmUnmanagedConfPath).Run()      //nolint:errcheck
-	for _, p := range files {
-		if _, err := os.Stat(p + ".znas-disabled"); err == nil {
-			exec.Command("sudo", "/usr/bin/mv", p+".znas-disabled", p).Run() //nolint:errcheck
+	forgetIfupState()
+	rollbackInterfaces(orphanIfupdownPath, u.interfaces)
+	for p, data := range u.files {
+		if data == nil {
+			exec.Command("sudo", "/usr/bin/rm", "-f", p).Run() //nolint:errcheck
+		} else if err := writeRoot(p, data, 0o644); err != nil {
+			log("  ⚠ restore " + p + ": " + err.Error())
 		}
 	}
-	exec.Command("sudo", "/usr/bin/systemctl", "reload", "NetworkManager").Run() //nolint:errcheck
-	exec.Command("sudo", "/usr/sbin/netplan", "apply").Run()                     //nolint:errcheck
+	if u.resolvLink != "" {
+		exec.Command("sudo", "/usr/bin/ln", "-sfn", u.resolvLink, "/etc/resolv.conf").Run() //nolint:errcheck
+	}
+	for _, p := range u.yamls {
+		if _, err := os.Stat(p + ".znas-disabled"); err == nil {
+			if out, err := exec.Command("sudo", "/usr/bin/mv", p+".znas-disabled", p).CombinedOutput(); err != nil {
+				log("  ⚠ restore " + p + ": " + strings.TrimSpace(string(out)))
+			}
+		}
+	}
+	undoIfupdownHardening()
+	if u.viaNM {
+		exec.Command("sudo", "/usr/bin/rm", "-f", nmUnmanagedConfPath).Run()         //nolint:errcheck
+		exec.Command("sudo", "/usr/bin/systemctl", "reload", "NetworkManager").Run() //nolint:errcheck
+	}
+	if !u.viaNM {
+		// The migration deleted the files netplan had generated for networkd:
+		// without them it starts with nothing to configure.
+		unmaskNetworkd()
+		if len(u.yamls) > 0 {
+			exec.Command("sudo", "/usr/sbin/netplan", "generate").Run() //nolint:errcheck
+		}
+		startNetworkd()
+	}
+	if len(u.yamls) > 0 {
+		if out, err := exec.Command("sudo", "/usr/sbin/netplan", "apply").CombinedOutput(); err != nil {
+			log("  ⚠ netplan apply: " + strings.TrimSpace(string(out)))
+		}
+	}
+	still := waitDevicesIPv4(u.had, 20*time.Second)
+	if len(still) > 0 {
+		log("  ⚠ Original configuration restored, but no address yet on " + strings.Join(still, ", "))
+	} else {
+		log("  ✓ Original network configuration restored.")
+	}
+	return still
+}
+
+// aptErrorLine picks the first "E: …" line out of apt's output.
+func aptErrorLine(out string, err error) string {
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "E: ") {
+			if l = l[3:]; len(l) > 160 {
+				l = l[:160] + "…"
+			}
+			return l
+		}
+	}
+	return err.Error()
+}
+
+func hasCarrier(dev string) bool {
+	b, err := os.ReadFile("/sys/class/net/" + dev + "/carrier")
+	return err == nil && strings.TrimSpace(string(b)) == "1"
+}
+
+// firstIPv4CIDR returns the first IPv4 address of a "netplan get" list
+// ("- 10.0.0.2/24" lines, or "null").
+func firstIPv4CIDR(yamlList string) string {
+	for _, l := range strings.Split(yamlList, "\n") {
+		l = strings.TrimSuffix(strings.Trim(strings.TrimSpace(l), "-\"' "), ":") // "addr:" when it carries options
+		l = strings.Trim(l, "\"'")
+		if p, err := netip.ParsePrefix(l); err == nil && p.Addr().Is4() {
+			return p.String()
+		}
+	}
+	return ""
+}
+
+func devicesWithIPv4(snap []liveDeviceSnapshot) []string {
+	var out []string
+	for _, d := range snap {
+		if d.IPv4 != "" {
+			out = append(out, d.Name)
+		}
+	}
+	return out
+}
+
+// waitDevicesIPv4 waits until every device has an IPv4 address, at most max;
+// returns those without.
+func waitDevicesIPv4(names []string, max time.Duration) []string {
+	for end := time.Now().Add(max); ; time.Sleep(time.Second) {
+		missing := devicesMissingIPv4(names)
+		if len(missing) == 0 || time.Now().After(end) {
+			return missing
+		}
+	}
 }
 
 // liveManagedEtherDevices returns the names of ether interfaces that carry a
@@ -1198,15 +1419,22 @@ func collectStaticDNS(devices []liveDeviceSnapshot) []string {
 // then keeps the same plain file refreshed on each lease.
 func collectAllDNS(devices []liveDeviceSnapshot) []string {
 	seen := map[string]bool{}
-	var out []string
+	var out, stub []string
 	for _, d := range devices {
 		for _, s := range d.DNS {
 			if seen[s] {
 				continue
 			}
 			seen[s] = true
+			if s == "127.0.0.53" || s == "127.0.0.54" {
+				stub = append(stub, s) // systemd-resolved itself, not a server
+				continue
+			}
 			out = append(out, s)
 		}
+	}
+	if len(out) == 0 {
+		return stub
 	}
 	return out
 }
@@ -1268,20 +1496,14 @@ func indent(s, prefix string) string {
 
 // rollbackInterfaces restores the /etc/network/interfaces backup if there
 // was one, or removes the file we wrote if there wasn't.
-func rollbackInterfaces(targetPath, backupPath string) {
-	if backupPath == "" {
+func rollbackInterfaces(targetPath string, previous []byte) {
+	if previous == nil {
 		exec.Command("sudo", "/usr/bin/rm", "-f", targetPath).Run() //nolint:errcheck
 		return
 	}
-	if data, err := os.ReadFile(backupPath); err == nil {
-		_ = writeRoot(targetPath, data, 0o644)
-	}
+	_ = writeRoot(targetPath, previous, 0o644)
 }
 
-// rollbackNetworkd re-enables systemd-networkd and its activation
-// sockets. Best-effort. Mirrors the units we disabled in the forward
-// pass so a rollback leaves systemd-networkd in the same state we
-// found it.
 // resolvedIfupHook is systemd-resolved's ifupdown hook. ifup runs it for every
 // non-lo interface whenever resolved is enabled, and it calls `resolvectl` over
 // D-Bus — the boot-hang trap that hardenIfupdownBoot neutralizes.
@@ -1315,7 +1537,7 @@ const resolvedIfupHook = "/etc/network/if-up.d/resolved"
 //     networking.service's `ifup -a`; both race for /run/network/ifstate.<dev>.
 //     Mask ifup@.service so networking.service is the single bring-up path.
 //
-// Both actions are undone by rollbackNetworkd. Best-effort: failures are logged
+// Both actions are undone on rollback (undoIfupdownHardening). Best-effort: failures are logged
 // but do not abort the migration.
 func hardenIfupdownBoot(log func(string)) {
 	log("Neutralizing the systemd-resolved ifup hook (it calls resolvectl over D-Bus and hangs boot; static /etc/resolv.conf already provides DNS)…")
@@ -1329,13 +1551,17 @@ func hardenIfupdownBoot(log func(string)) {
 	}
 }
 
-func rollbackNetworkd() {
-	undoIfupdownHardening()
-
+// unmaskNetworkd + startNetworkd re-enable systemd-networkd and its activation
+// sockets (rollback). Best-effort. They mirror the units disableNetworkd
+// disables, so systemd-networkd ends in the state we found it.
+func unmaskNetworkd() {
 	// Undo the masks first — a masked unit can't be enabled or started.
 	for _, u := range []string{"systemd-networkd.service", "systemd-networkd-wait-online.service"} {
 		exec.Command("sudo", "/usr/bin/systemctl", "unmask", u).Run() //nolint:errcheck
 	}
+}
+
+func startNetworkd() {
 	for _, u := range []string{
 		"systemd-networkd-resolve-hook.socket",
 		"systemd-networkd-varlink.socket",

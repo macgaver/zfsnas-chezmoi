@@ -42,7 +42,8 @@ type Policy struct {
 	ReplicationDataset   string `json:"replication_dataset,omitempty"`
 	ReplicationRecursive bool   `json:"replication_recursive,omitempty"`
 	// ReplicationRetention: snapshots kept on the remote destination (newest
-	// N of this policy's label). 0 = keep everything.
+	// N of this policy's label). 0 = keep everything. Needs a label no other
+	// policy uses on the dataset (see destRetentionConflict).
 	ReplicationRetention  int  `json:"replication_retention,omitempty"`
 	ReplicationCompressed bool `json:"replication_compressed,omitempty"`
 
@@ -77,7 +78,9 @@ type ReplConfirm struct {
 	Base    string   `json:"base,omitempty"`
 	Destroy []string `json:"destroy,omitempty"`
 	Used    int64    `json:"used,omitempty"`
-	Message string   `json:"message"`
+	// Children: datasets below the destination that are deleted with it.
+	Children []string `json:"children,omitempty"`
+	Message  string   `json:"message"`
 }
 
 var (

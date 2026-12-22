@@ -49,3 +49,18 @@ func TestSmbGlobalBlockLacksLocalMaster(t *testing.T) {
 		t.Fatal("no managed block (Samba not set up by ZNAS): nothing to do")
 	}
 }
+
+// The upgrade adds one line and leaves the rest alone, [homes] included.
+func TestInsertSmbLocalMaster(t *testing.T) {
+	old := "; [global]\nx\n" + smbGlobalBeginMarker + "\n[global]\n   workgroup = LAB\n\n[homes]\n   path = /tank/home/%U\n" + smbGlobalEndMarker + "\n[data]\n"
+	got := insertSmbLocalMaster(old, false)
+	if strings.Replace(got, "   local master = no\n", "", 1) != old || smbGlobalBlockLacksLocalMaster(got) {
+		t.Fatalf("got:\n%s", got)
+	}
+	if again := insertSmbLocalMaster(got, true); again != got {
+		t.Fatalf("a second run must change nothing:\n%s", again)
+	}
+	if s := "[global]\n   workgroup = X\n"; insertSmbLocalMaster(s, false) != s {
+		t.Fatal("no managed block: nothing to do")
+	}
+}

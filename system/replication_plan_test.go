@@ -56,9 +56,10 @@ type fakeZFS struct {
 	children  []string // extra snapshots under the destination (recursive)
 	cmds      []string
 	sshErr    bool
-	encrypt   string // destination "encryption\tencryptionroot" ("" = off)
-	local     string // destination properties set by hand, "prop\tvalue" lines
-	busy      bool   // destroying the destination dataset fails: in use
+	encrypt   string   // destination "encryption\tencryptionroot" ("" = off)
+	local     string   // destination properties set by hand, "prop\tvalue" lines
+	below     []string // datasets below the source or destination, full names
+	busy      bool     // destroying the destination dataset fails: in use
 }
 
 func (f *fakeZFS) run(target string, args ...string) (string, error) {
@@ -88,6 +89,14 @@ func (f *fakeZFS) run(target string, args ...string) (string, error) {
 			return "cannot open '" + ds + "': dataset does not exist\n", errors.New("exit status 1")
 		}
 		return fmt.Sprintf("%s\t%d\n", ds, f.dstUsed), nil
+	case strings.Contains(strings.Join(args, " "), "-t filesystem,volume"):
+		var b strings.Builder
+		for _, n := range append([]string{ds}, f.below...) {
+			if n == ds || strings.HasPrefix(n, ds+"/") {
+				b.WriteString(n + "\n")
+			}
+		}
+		return b.String(), nil
 	case strings.Contains(strings.Join(args, " "), "-r"):
 		var b strings.Builder
 		for _, s := range f.dst {
@@ -144,6 +153,7 @@ func TestReplPrepare_NeverDeletesWithoutConfirmation(t *testing.T) {
 	}
 	// Confirmed: every destination snapshot goes, children's too, then a full send.
 	f.children = []string{"back/dst/child@p"}
+	f.below = []string{"back/dst/child", "tank/src/child"}
 	p, err := replPrepare("root@h", "tank/src", "back/dst", "b", "", true, true, say)
 	if err != nil || p.Mode != replFull {
 		t.Fatalf("%+v %v", p, err)
@@ -232,7 +242,7 @@ func TestReplPrepare_EmptyDestinationIsRecreated(t *testing.T) {
 	if err != nil || p.Mode != replFull {
 		t.Fatalf("%+v %v", p, err)
 	}
-	if d := strings.Join(f.destroyed(), ","); d != "destroy -r back/dst" {
+	if d := strings.Join(f.destroyed(), ","); d != "destroy back/dst" {
 		t.Fatalf("destroyed %s", d)
 	}
 	want := [][2]string{{"quota", "1099511627776"}, {"compression", "zstd"}}
@@ -278,5 +288,81 @@ func TestReplPrepare_MissingDestinationNotTouched(t *testing.T) {
 	withFakeZFS(t, f)
 	if _, err := replPrepare("", "tank/src", "back/dst", "a", "", false, false, func(string) {}); err != nil || len(f.ran("get")) != 0 || len(f.destroyed()) != 0 {
 		t.Fatalf("err %v cmds %v", err, f.cmds)
+	}
+}
+
+// A destination holding anything but leftovers of this same replication is
+// never replaced, confirmed or not, and nothing is deleted before the refusal.
+func TestReplPrepare_ForeignDatasetsRefused(t *testing.T) {
+	withSourceEncrypted(t, false)
+	for _, tc := range []struct {
+		name      string
+		used      int64
+		recursive bool
+		dst       []replSnap
+		below     []string
+	}{
+		{"nearly empty folder", 300000, false, nil, []string{"back/dst/other"}},
+		{"big folder", 9e11, false, nil, []string{"back/dst/other"}},
+		{"own snapshots", 9e11, false, snaps("p:7"), []string{"back/dst/other"}},
+		{"recursive, not on the source", 9e11, true, snaps("p:7"), []string{"back/dst/a", "back/dst/other", "tank/src/a"}},
+		{"not recursive, same names", 9e11, false, nil, []string{"back/dst/a", "tank/src/a"}},
+	} {
+		for _, allow := range []bool{false, true} {
+			f := &fakeZFS{src: snaps("a:1"), dst: tc.dst, dstExists: true, dstUsed: tc.used, below: tc.below}
+			withFakeZFS(t, f)
+			_, err := replPrepare("", "tank/src", "back/dst", "a", "", tc.recursive, allow, func(string) {})
+			var c *ReplicationConfirmError
+			if err == nil || errors.As(err, &c) || !strings.Contains(err.Error(), "contains other datasets") || len(f.destroyed()) != 0 {
+				t.Errorf("%s allow=%v: err %v destroyed %v", tc.name, allow, err, f.destroyed())
+			}
+		}
+	}
+}
+
+func TestReplPrepare_DestinationHoldsSourceRefused(t *testing.T) {
+	withSourceEncrypted(t, false)
+	f := &fakeZFS{src: snaps("a:1"), dstExists: true, dstUsed: 9e11}
+	withFakeZFS(t, f)
+	_, err := replPrepare("", "back/dst/data", "back/dst", "b", "", true, true, func(string) {})
+	if err == nil || !strings.Contains(err.Error(), "holds the source") || len(f.destroyed()) != 0 {
+		t.Fatalf("err %v destroyed %v", err, f.destroyed())
+	}
+	if ReplDestHoldsSource("tank/ab", "tank/a") || !ReplDestHoldsSource("tank/a", "tank/a") || !ReplDestHoldsSource("tank/a", "tank") {
+		t.Fatal("ReplDestHoldsSource")
+	}
+}
+
+// A recursive replication may replace its own leftovers, but only confirmed.
+func TestReplPrepare_OwnChildrenNeedConfirmation(t *testing.T) {
+	withSourceEncrypted(t, false)
+	f := &fakeZFS{src: snaps("a:1"), dstExists: true, dstUsed: 200000, below: []string{"back/dst/c", "tank/src/c"}}
+	withFakeZFS(t, f)
+	_, err := replPrepare("", "tank/src", "back/dst", "a", "", true, false, func(string) {})
+	var c *ReplicationConfirmError
+	if !errors.As(err, &c) || len(c.Children) != 1 || !strings.Contains(err.Error(), "back/dst/c") || len(f.destroyed()) != 0 {
+		t.Fatalf("err %v destroyed %v", err, f.destroyed())
+	}
+	if _, err := replPrepare("", "tank/src", "back/dst", "a", "", true, true, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if d := strings.Join(f.destroyed(), ","); d != "destroy -r back/dst" {
+		t.Fatalf("destroyed %s", d)
+	}
+}
+
+// A failed copy leaves the destination as the user had set it up.
+func TestReplUndoClear(t *testing.T) {
+	f := &fakeZFS{}
+	withFakeZFS(t, f)
+	p := replPlan{Mode: replFull, Cleared: true, Restore: [][2]string{{"quota", "1000"}, {"compression", "zstd"}}}
+	replUndoClear("", "back/dst", p, func(string) {})
+	if s := strings.Join(f.ran("create"), ","); s != "create -o quota=1000 -o compression=zstd back/dst" {
+		t.Fatalf("ran %s", s)
+	}
+	p.Cleared = false
+	f.cmds = nil
+	if replUndoClear("", "back/dst", p, func(string) {}); len(f.cmds) != 0 {
+		t.Fatalf("ran %v", f.cmds)
 	}
 }

@@ -461,13 +461,29 @@ func SDNIDSStore() *ids.Store {
 }
 
 // sdnIDSRelay caches what the proxy-relay filter needs: whether it is on
-// and the web proxy's address. Refreshed lazily, at most every 2 minutes, and
-// only while alerts arrive (no poller).
+// and the web proxy's address. Refreshed at most every 2 minutes, only while
+// alerts arrive (no poller), and in the background: the lookup asks Incus,
+// and a stuck Incus must never hold up the loop that reads the alerts.
 var sdnIDSRelay struct {
-	mu    sync.Mutex
-	at    time.Time
-	on    bool
-	proxy netip.Addr
+	mu         sync.Mutex
+	at         time.Time
+	on         bool
+	proxy      netip.Addr
+	refreshing bool
+}
+
+// SDNIDSRelayRefresh re-reads the filter's setting and the proxy's address.
+func SDNIDSRelayRefresh() {
+	on, proxy := false, netip.Addr{}
+	if c, err := (sdn.Store{Dir: sdnConfigDir}).LoadConfirmed(); err == nil && c != nil && !c.IDS.ShowProxyRelayDecode {
+		if ip, ok := sdnIDSProxyAddr(); ok {
+			on, proxy = true, ip
+		}
+	}
+	r := &sdnIDSRelay
+	r.mu.Lock()
+	r.at, r.on, r.proxy, r.refreshing = time.Now(), on, proxy, false
+	r.mu.Unlock()
 }
 
 // sdnIDSProxyAddr is the web proxy instance's address (a var for tests).
@@ -481,13 +497,9 @@ func SDNIDSRelayNoise(category, src, dst string) bool {
 	}
 	r := &sdnIDSRelay
 	r.mu.Lock()
-	if time.Since(r.at) > 2*time.Minute {
-		r.at, r.on, r.proxy = time.Now(), false, netip.Addr{}
-		if c, err := (sdn.Store{Dir: sdnConfigDir}).LoadConfirmed(); err == nil && c != nil && !c.IDS.ShowProxyRelayDecode {
-			if ip, ok := sdnIDSProxyAddr(); ok {
-				r.on, r.proxy = true, ip
-			}
-		}
+	if time.Since(r.at) > 2*time.Minute && !r.refreshing {
+		r.refreshing = true
+		go SDNIDSRelayRefresh() // this alert is judged on what is known now
 	}
 	on, proxy := r.on, r.proxy
 	r.mu.Unlock()

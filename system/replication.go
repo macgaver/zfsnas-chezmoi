@@ -41,6 +41,11 @@ func RunReplication(task *config.ReplicationTask, send func(string), existingSna
 	if err != nil {
 		return "", err
 	}
+	defer func() {
+		if err != nil {
+			replUndoClear(sshTarget, task.RemoteDataset, plan, send)
+		}
+	}()
 	if plan.Mode == replUpToDate {
 		return snapSuffix, nil
 	}

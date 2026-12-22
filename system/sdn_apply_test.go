@@ -651,11 +651,14 @@ func TestSDNBoot_WaitsForLateDevice(t *testing.T) {
 	old := sdnBootWait
 	sdnBootWait = 3 * time.Second
 	t.Cleanup(func() { sdnBootWait = old })
+	late, added := filepath.Join(sdnSysClassNet, "enp9s0"), make(chan struct{})
 	go func() {
+		defer close(added)
 		time.Sleep(300 * time.Millisecond)
-		_ = os.MkdirAll(filepath.Join(sdnSysClassNet, "enp9s0"), 0755)
+		_ = os.MkdirAll(late, 0755)
 	}()
 	_ = SDNBoot(st, sdnEnv)
+	<-added
 	if r := SDNSafeModeReason(); r != "" {
 		t.Fatalf("safe mode for a late NIC: %s", r)
 	}

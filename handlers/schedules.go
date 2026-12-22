@@ -72,6 +72,10 @@ func HandleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if msg := checkPolicyDestinations(&p, policies); msg != "" {
+		jsonErr(w, http.StatusBadRequest, msg)
+		return
+	}
 	policies = append(policies, p)
 	if err := scheduler.SavePolicies(policies); err != nil {
 		jsonErr(w, http.StatusInternalServerError, err.Error())
@@ -115,6 +119,10 @@ func HandleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 	policies, err := scheduler.LoadPolicies()
 	if err != nil {
 		jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if msg := checkPolicyDestinations(&p, policies); msg != "" {
+		jsonErr(w, http.StatusBadRequest, msg)
 		return
 	}
 	found := false
@@ -542,17 +550,81 @@ func execScheduledSnapshot(p *scheduler.Policy, appCfg *config.AppConfig) error 
 	// Destination retention (#211): only after a replication that worked,
 	// so the snapshot it just sent (the next incremental's base) is known
 	// and kept.
-	if localReplOK && p.LocalReplRetention > 0 {
+	destPrune := true
+	if (localReplOK && p.LocalReplRetention > 0) || (remoteReplOK && p.ReplicationRetention > 0) {
+		if all, err := scheduler.LoadPolicies(); err != nil {
+			destPrune = false
+			noteDestRetention(p, "Destination", 0, []error{err})
+		} else if msg := destRetentionConflict(p, all); msg != "" {
+			destPrune = false
+			noteDestRetention(p, "Destination", 0, []error{errors.New(msg)})
+		}
+	}
+	if destPrune && localReplOK && p.LocalReplRetention > 0 {
 		removed, errs := system.PruneReplicaSnapshots("", p.LocalReplDataset, label, p.LocalReplRetention, p.LocalReplRecursive, p.LastLocalReplSnap)
 		noteDestRetention(p, "Local destination", removed, errs)
 	}
-	if remoteReplOK && p.ReplicationRetention > 0 {
+	if destPrune && remoteReplOK && p.ReplicationRetention > 0 {
 		target := system.ReplicationSSHTarget(p.ReplicationUser, p.ReplicationHost)
 		removed, errs := system.PruneReplicaSnapshots(target, p.ReplicationDataset, label, p.ReplicationRetention, p.ReplicationRecursive, p.LastRepSnap)
 		noteDestRetention(p, "Remote destination", removed, errs)
 	}
 
 	return nil
+}
+
+// policyCovers reports whether q takes snapshots of dataset.
+func policyCovers(q *scheduler.Policy, dataset string) bool {
+	return q.Dataset == dataset || (q.Recursive && strings.HasPrefix(dataset, q.Dataset+"/"))
+}
+
+func policyLabel(p *scheduler.Policy) string {
+	if p.Label == "" {
+		return "auto"
+	}
+	return p.Label
+}
+
+func prunesDestination(p *scheduler.Policy) bool {
+	return (p.LocalReplEnabled && p.LocalReplRetention > 0) || (p.ReplicationEnabled && p.ReplicationRetention > 0)
+}
+
+// destRetentionConflict: on a destination, snapshots are told apart by their
+// name only (the policy tag does not travel with a plain send). When another
+// policy takes snapshots of the same dataset under the same label, retention
+// there would delete that policy's snapshots too. Returns why p must not prune
+// its destination, "" when it may.
+func destRetentionConflict(p *scheduler.Policy, all []scheduler.Policy) string {
+	for i := range all {
+		q := &all[i]
+		if q.ID != p.ID && policyLabel(q) == policyLabel(p) && policyCovers(q, p.Dataset) {
+			return fmt.Sprintf("another policy on %s (%s) uses the same label \"%s\", so their snapshots cannot be told apart on the destination. Give one of them a different label, or leave \"Keep on destination\" empty", q.Dataset, q.Frequency, policyLabel(p))
+		}
+	}
+	return ""
+}
+
+// checkPolicyDestinations validates a policy about to be saved against the
+// others: "" when it is fine.
+func checkPolicyDestinations(p *scheduler.Policy, all []scheduler.Policy) string {
+	if p.LocalReplEnabled && p.LocalReplDataset != "" && system.ReplDestHoldsSource(p.Dataset, p.LocalReplDataset) {
+		return fmt.Sprintf("The local replication destination %s is or contains the source %s. Choose another destination.", p.LocalReplDataset, p.Dataset)
+	}
+	if prunesDestination(p) {
+		if msg := destRetentionConflict(p, all); msg != "" {
+			return "Keep on destination: " + msg + "."
+		}
+	}
+	// The other way round: p would mix its snapshots with those of a policy
+	// that prunes its destination.
+	for i := range all {
+		q := &all[i]
+		if q.ID == p.ID || !prunesDestination(q) || policyLabel(q) != policyLabel(p) || !policyCovers(p, q.Dataset) {
+			continue
+		}
+		return fmt.Sprintf("The policy on %s (%s) uses the same label \"%s\" and limits what its replication destination keeps, so it would delete this policy's snapshots there. Choose a different label.", q.Dataset, q.Frequency, policyLabel(p))
+	}
+	return ""
 }
 
 // noteDestRetention records a destination prune in the run's details; a
@@ -593,7 +665,7 @@ func replConfirmOf(err error) *scheduler.ReplConfirm {
 	if !errors.As(err, &c) {
 		return nil
 	}
-	return &scheduler.ReplConfirm{Kind: c.Kind, Dest: c.Dest, Base: c.Base, Destroy: c.Destroy, Used: c.Used, Message: c.Error()}
+	return &scheduler.ReplConfirm{Kind: c.Kind, Dest: c.Dest, Base: c.Base, Destroy: c.Destroy, Used: c.Used, Children: c.Children, Message: c.Error()}
 }
 
 // replicationDestinations lists the local replication targets of every

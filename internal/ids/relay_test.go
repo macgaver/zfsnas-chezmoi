@@ -14,7 +14,7 @@ func TestIsProxyRelayDecode(t *testing.T) {
 		want          bool
 	}{
 		{"proxy to backend, decode", CategoryDecode, "10.0.3.10", "10.0.7.4", proxy, true},
-		{"backend side first (reply orientation)", CategoryDecode, "192.168.1.20", "10.0.3.10", proxy, true},
+		{"LAN device to the proxy, decode, is kept", CategoryDecode, "192.168.1.50", "10.0.3.10", proxy, false},
 		{"proxy to the host itself", CategoryDecode, "10.0.3.10", "10.0.3.1", proxy, true},
 		{"real attack signature from the proxy is kept", "Web Application Attack", "10.0.3.10", "10.0.7.4", proxy, false},
 		{"internet to proxy, decode, is kept", CategoryDecode, "203.0.113.9", "10.0.3.10", proxy, false},

@@ -1,14 +1,18 @@
 package system
 
 import (
+	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
+	"zfsnas/internal/config"
 	"zfsnas/internal/webaccess"
 	"zfsnas/internal/webproxy"
 )
@@ -111,6 +115,9 @@ type wpAccessWatch struct {
 	downSince map[string]time.Time       // first upstream error of the current streak
 	downSent  map[string]bool            // "down" alert sent for the streak
 	errCount  map[string]int             //
+	lastErr   map[string]time.Time       // last upstream error of the streak
+	aliveAt   map[string]time.Time       // the target answered our own check, during a streak
+	probing   map[string]bool            // such a check is running
 }
 
 func (g *wpIngester) watchPath() string {
@@ -132,6 +139,7 @@ func (g *wpIngester) watch() *wpAccessWatch {
 		g.aw.Countries = map[string]map[string]bool{}
 	}
 	g.aw.downSince, g.aw.downSent, g.aw.errCount = map[string]time.Time{}, map[string]bool{}, map[string]int{}
+	g.aw.lastErr, g.aw.aliveAt, g.aw.probing = map[string]time.Time{}, map[string]time.Time{}, map[string]bool{}
 	return g.aw
 }
 
@@ -185,6 +193,12 @@ func (g *wpIngester) observeAccess(e *webaccess.Event, c *webproxy.Config) {
 	}
 	// Target down: the app behind the address answers 502/504 (or not at all).
 	if e.Decision == "allowed" && (e.Status == 502 || e.Status == 504) {
+		// The target answered our check after the last error, and it has been
+		// quiet since: this is a new incident, not the old one going on.
+		if !w.downSent[e.Host] && w.aliveAt[e.Host].After(w.lastErr[e.Host]) && e.Time.Sub(w.lastErr[e.Host]) > wpDownAfter() {
+			w.forgetFailures(e.Host)
+		}
+		w.lastErr[e.Host] = e.Time
 		if w.downSince[e.Host].IsZero() {
 			w.downSince[e.Host] = e.Time
 		}
@@ -195,9 +209,7 @@ func (g *wpIngester) observeAccess(e *webaccess.Event, c *webproxy.Config) {
 			wpAlert("wp_target_up", "Web Proxy: "+fqdn+" is back", "Web address target recovered",
 				fmt.Sprintf("The app behind %s answers again (it was down since %s).", fqdn, w.downSince[e.Host].Local().Format("15:04")))
 		}
-		delete(w.downSince, e.Host)
-		delete(w.downSent, e.Host)
-		delete(w.errCount, e.Host)
+		w.forgetFailures(e.Host)
 	}
 }
 
@@ -217,33 +229,112 @@ func wpDownAfter() time.Duration {
 	return wpDownAfterDefault
 }
 
-// checkDown sends the "down" alert once a failure streak has lasted the
-// configured wait (with at least 3 failed requests). Called on each failed
-// request and from the ingester tick, so the alert goes out on time even
-// when no request arrives right after the wait ends.
+// checkDown sends the "down" alert when a failed request arrives and the
+// streak has lasted the configured wait (with at least 3 failed requests).
 func (g *wpIngester) checkDown(host, fqdn string, now time.Time) {
+	if g.downDue(host, now) {
+		g.sendDown(host, fqdn)
+	}
+}
+
+func (g *wpIngester) downDue(host string, now time.Time) bool {
 	w := g.aw
-	if w == nil || w.downSent[host] || w.downSince[host].IsZero() || w.errCount[host] < 3 {
-		return
-	}
-	if now.Sub(w.downSince[host]) < wpDownAfter() {
-		return
-	}
+	return w != nil && !w.downSent[host] && !w.downSince[host].IsZero() && w.errCount[host] >= 3 &&
+		now.Sub(w.downSince[host]) >= wpDownAfter()
+}
+
+func (g *wpIngester) sendDown(host, fqdn string) {
+	w := g.aw
 	w.downSent[host] = true
 	wpAlert("wp_target_down", "Web Proxy: "+fqdn+" is not answering", "Web address target down",
 		fmt.Sprintf("The app behind %s has not answered since %s (%d failed requests).", fqdn, w.downSince[host].Local().Format("15:04"), w.errCount[host]))
 }
 
-// checkDownAll re-checks every address with a failure streak (under g.mu).
+// wpProbeEvery is the pause between two checks of a target that answers us
+// although its last requests failed.
+const wpProbeEvery = time.Minute
+
+// checkDownAll runs at every ingester tick (under g.mu), so the alert goes out
+// on time even when no request arrives right after the wait ends. Silence
+// proves nothing though: after a quick restart nobody may come back for hours.
+// So the target itself is asked first, in the background, and only one that
+// still does not answer is reported.
 func (g *wpIngester) checkDownAll(c *webproxy.Config, now time.Time) {
 	if g.aw == nil || len(g.aw.downSince) == 0 {
 		return
 	}
+	w := g.aw
 	for _, h := range c.Hosts {
-		if !g.aw.downSince[h.ID].IsZero() {
-			g.checkDown(h.ID, h.FQDN, now)
+		if !h.Enabled {
+			w.forgetFailures(h.ID) // switched off: no longer served, nothing to report
+			continue
 		}
+		if !g.downDue(h.ID, now) || w.probing[h.ID] || now.Sub(w.aliveAt[h.ID]) < wpProbeEvery {
+			continue
+		}
+		w.probing[h.ID] = true
+		go func(h webproxy.Host, since time.Time) {
+			alive := wpTargetAnswers(h)
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			delete(w.probing, h.ID)
+			if g.aw != w || !w.downSince[h.ID].Equal(since) || w.downSent[h.ID] {
+				return // recovered, already reported, or a new streak meanwhile
+			}
+			if alive {
+				w.aliveAt[h.ID] = now
+				return
+			}
+			g.sendDown(h.ID, h.FQDN)
+		}(h, w.downSince[h.ID])
 	}
+}
+
+func (w *wpAccessWatch) forgetFailures(host string) {
+	delete(w.downSince, host)
+	delete(w.downSent, host)
+	delete(w.errCount, host)
+	delete(w.lastErr, host)
+	delete(w.aliveAt, host)
+}
+
+// wpTargetAnswers asks the app behind a web address for its front page. Any
+// HTTP answer but a gateway error means it is up. (A var for tests.)
+var wpTargetAnswers = func(h webproxy.Host) bool {
+	services, _ := config.LoadServices()
+	ip := ""
+	if h.Target.Kind == webproxy.TargetPortal {
+		ip = webProxyInfo().IP
+	}
+	up, ok := webProxyResolve(&webproxy.Config{Hosts: []webproxy.Host{h}}, ip, services, WebProxyPortalPort)[h.ID]
+	if !ok {
+		return false // its container is stopped or gone
+	}
+	return wpHTTPAnswers(h.Target.Scheme, up.String(), h.FQDN)
+}
+
+func wpHTTPAnswers(scheme, addr, host string) bool {
+	if scheme != "https" {
+		scheme = "http"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, scheme+"://"+addr+"/", nil)
+	if err != nil {
+		return false
+	}
+	req.Host = host
+	cl := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		// Only "is it up" is asked: the certificate does not matter here.
+		Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
+	}
+	resp, err := cl.Do(req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode != http.StatusBadGateway && resp.StatusCode != http.StatusGatewayTimeout
 }
 
 // ── Weekly digest ────────────────────────────────────────────────────────

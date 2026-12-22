@@ -553,10 +553,39 @@ func smbGlobalBlockLacksLocalMaster(conf string) bool {
 }
 
 // SmbConfNeedsLocalMaster reports whether smb.conf's managed block predates
-// the master-browser setting (upgrade: rewrite it once with the default).
+// the master-browser setting (upgrade: see AddSmbLocalMaster).
 func SmbConfNeedsLocalMaster() bool {
 	b, err := os.ReadFile(smbConfPath)
 	return err == nil && smbGlobalBlockLacksLocalMaster(string(b))
+}
+
+// insertSmbLocalMaster adds the "local master" line right after the [global]
+// header of the managed block and changes nothing else.
+func insertSmbLocalMaster(conf string, localMaster bool) string {
+	i := strings.Index(conf, smbGlobalBeginMarker)
+	if i < 0 || !smbGlobalBlockLacksLocalMaster(conf) {
+		return conf
+	}
+	const header = "[global]\n"
+	j := strings.Index(conf[i:], header)
+	if e := strings.Index(conf[i:], smbGlobalEndMarker); j < 0 || (e >= 0 && j > e) {
+		return conf
+	}
+	at := i + j + len(header)
+	return conf[:at] + "   local master = " + map[bool]string{true: "yes", false: "no"}[localMaster] + "\n" + conf[at:]
+}
+
+// AddSmbLocalMaster writes the setting into a managed block that predates it.
+func AddSmbLocalMaster(localMaster bool) error {
+	b, err := os.ReadFile(smbConfPath)
+	if err != nil {
+		return fmt.Errorf("read smb.conf: %w", err)
+	}
+	conf := insertSmbLocalMaster(string(b), localMaster)
+	if conf == string(b) {
+		return nil
+	}
+	return writeFileSudo(smbConfPath, conf)
 }
 
 // RestartNmbdIfRunning restarts nmbd so a new master-browser setting takes

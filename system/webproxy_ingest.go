@@ -131,8 +131,9 @@ func (g *wpIngester) tick(c *webproxy.Config, now time.Time) {
 	}
 	p := wpPaths(g.statsDir)
 	_ = os.MkdirAll(p.Raw, 0755)
-	g.readRaw(p, c, now)
-	g.checkDownAll(c, now)
+	if g.readRaw(p, c, now) { // still catching up: the recovery may be in what is left
+		g.checkDownAll(c, now)
+	}
 	if now.Sub(g.lastLog) >= wpSaveEvery {
 		for _, v := range g.visits.Sweep(now) {
 			g.writeVisit(p, v)
@@ -157,7 +158,8 @@ func inodeOf(fi os.FileInfo) uint64 {
 	return 0
 }
 
-func (g *wpIngester) readRaw(p WebProxyStatsPaths, c *webproxy.Config, now time.Time) {
+// readRaw reads what nginx appended; reports whether it reached the end.
+func (g *wpIngester) readRaw(p WebProxyStatsPaths, c *webproxy.Config, now time.Time) bool {
 	live := filepath.Join(p.Raw, "access.log")
 	// 1. Finish a rotated file first.
 	if g.st.Draining != "" {
@@ -165,12 +167,12 @@ func (g *wpIngester) readRaw(p WebProxyStatsPaths, c *webproxy.Config, now time.
 			os.Remove(g.st.Draining)
 			g.st.Draining, g.st.DrainOff = "", 0
 		} else {
-			return
+			return false
 		}
 	}
 	fi, err := os.Stat(live)
 	if err != nil {
-		return
+		return true
 	}
 	if ino := inodeOf(fi); ino != g.st.Inode {
 		g.st.Inode, g.st.Offset = ino, 0 // new file (rotated, or the share was recreated)
@@ -178,7 +180,7 @@ func (g *wpIngester) readRaw(p WebProxyStatsPaths, c *webproxy.Config, now time.
 	if fi.Size() < g.st.Offset {
 		g.st.Offset = 0 // truncated by someone
 	}
-	g.readFrom(live, &g.st.Offset, c, now)
+	_, caughtUp := g.readFrom(live, &g.st.Offset, c, now)
 	// 2. Rotate a big file once fully read: rename, ask nginx to reopen,
 	// keep reading the renamed file until it is complete.
 	if fi.Size() > wpRawRotateSize && g.st.Offset >= fi.Size() {
@@ -189,6 +191,7 @@ func (g *wpIngester) readRaw(p WebProxyStatsPaths, c *webproxy.Config, now time.
 			go func() { _, _ = webProxyExec(nil, `nginx -s reopen`) }()
 		}
 	}
+	return caughtUp
 }
 
 // readFrom processes complete lines from *off; reports whether the file is
