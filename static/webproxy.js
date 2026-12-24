@@ -548,7 +548,9 @@
   }
 
   window.wpOpenDisable = () => confirmBox('Disable the Web Proxy',
-    'Every web address stops answering and the Web Proxy disappears from the menu. Settings, certificates and access logs are kept: enabling it again restores everything.',
+    'Every web address stops answering, the Web Proxy disappears from the menu and its container (znas-proxy) is deleted. Settings and certificates are kept' +
+    (((status && status.config && status.config.settings) || {}).stats_dir ? ', and so are the access logs' : '; the access logs are not, because no pool was chosen for them') +
+    '. Enabling it again creates a new container and restores everything else.',
     'Disable', async () => {
       const r = await api('POST', '/api/webproxy/disable');
       if (!r.ok) { toast(errText(r), 'error'); return; }

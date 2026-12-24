@@ -1214,8 +1214,8 @@ func HandleWebProxyEnable(w http.ResponseWriter, r *http.Request) {
 }
 
 // HandleWebProxyDisable — POST /api/webproxy/disable
-// Stops the proxy container and hides the feature. Settings, certificates
-// and logs are kept: enabling again restores everything.
+// Deletes the proxy container and hides the feature. Settings, certificates
+// and logs are kept: enabling again creates a new container from them.
 func HandleWebProxyDisable(w http.ResponseWriter, r *http.Request) {
 	if _, err := wpMutate(r, "disable", func(c *webproxy.Config) (string, error) {
 		c.Enabled = false
@@ -1225,10 +1225,10 @@ func HandleWebProxyDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j := startWPJob("Disabling the Web Proxy", func(ctx context.Context, log func(string)) ([]string, error) {
-		log("Stopping the proxy container…")
+		log("Deleting the proxy container…")
 		_, err := system.WebProxySync(ctx, wpConfig, log)
 		if err == nil {
-			log("Web Proxy disabled. Settings, certificates and logs are kept.")
+			log("Web Proxy disabled and its container deleted. Settings and certificates are kept.")
 		}
 		return nil, err
 	})
@@ -1239,6 +1239,13 @@ func HandleWebProxyDisable(w http.ResponseWriter, r *http.Request) {
 func wpFeatureOn() bool {
 	c, err := webproxy.Load(wpConfig)
 	return err == nil && c.Enabled
+}
+
+// wpFeatureOff reports whether the feature is known to be disabled (an
+// unreadable configuration is not).
+func wpFeatureOff() bool {
+	c, err := webproxy.Load(wpConfig)
+	return err == nil && !c.Enabled
 }
 
 // RegisterWebProxy wires the routes and starts the background work.

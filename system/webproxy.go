@@ -324,8 +324,9 @@ var WebProxyBansFunc func() []netip.Prefix
 var wpSyncMu sync.Mutex
 
 // WebProxySync renders the current configuration and makes it live. When
-// the Web Proxy is disabled it stops the container (keeping it for a quick
-// re-enable). The returned warnings are shown in the UI.
+// the Web Proxy is disabled it deletes the container: everything worth
+// keeping (settings, certificates, logs) lives outside it, and enabling the
+// feature again creates a new one. The returned warnings are shown in the UI.
 func WebProxySync(ctx context.Context, configDir string, logFn func(string)) ([]string, error) {
 	wpSyncMu.Lock()
 	defer wpSyncMu.Unlock()
@@ -344,10 +345,17 @@ func WebProxySync(ctx context.Context, configDir string, logFn func(string)) ([]
 	if !c.Enabled {
 		_ = WebProxySyncLocalDNS(configDir) // removes the names
 		_ = webProxySyncFirewallForwards(c, "")
-		if info := webProxyInfo(); info.Exists && info.IsOurs && info.Running {
-			MarkUserInitiatedStop(WebProxyInstance)
-			_, err := webProxyIncus("stop", WebProxyInstance)
-			return nil, err
+		// No saved configuration (wrong folder, lost file) is not proof that
+		// the feature was disabled: delete nothing then.
+		if _, err := os.Stat(webproxy.Path(configDir)); err != nil {
+			return nil, nil
+		}
+		if info := webProxyInfo(); info.Exists && info.IsOurs {
+			if err := WebProxyDestroy(); err != nil {
+				return nil, err
+			}
+			// The ACL made for it (absent when the proxy was on a LAN bridge).
+			_, _ = webProxyIncus("network", "acl", "delete", webProxyACLName)
 		}
 		return nil, nil
 	}
@@ -574,6 +582,26 @@ func webProxyHealthy() (bool, string) {
 	return true, ""
 }
 
+// webProxyRemoveLeftover deletes the container of a disabled Web Proxy:
+// versions before 6.12.24 only stopped it, and a deletion can fail.
+func webProxyRemoveLeftover(configDir string) {
+	c, err := webproxy.Load(configDir)
+	if err != nil || c.Enabled {
+		return
+	}
+	if _, err := os.Stat(webproxy.Path(configDir)); err != nil {
+		return
+	}
+	if info := webProxyInfo(); !info.Exists || !info.IsOurs {
+		return
+	}
+	if _, err := WebProxySync(context.Background(), configDir, nil); err != nil {
+		log.Printf("[webproxy] removing the container of the disabled Web Proxy: %v", err)
+		return
+	}
+	log.Printf("[webproxy] the Web Proxy is disabled: its container was removed")
+}
+
 // StartWebProxyWatchdog re-creates / restarts the proxy from the saved
 // configuration when it is enabled but not serving (deleted by hand, broken
 // by an update, lost in a restore…). Checks 1 minute after start, then every
@@ -585,6 +613,7 @@ func StartWebProxyWatchdog(configDir string) {
 			time.Sleep(time.Minute)
 			first, id := true, WebProxyBuildID()
 			for {
+				webProxyRemoveLeftover(configDir)
 				if c, err := webproxy.Load(configDir); err == nil && c.Enabled && !LoadWebProxyState(configDir).UserStopped {
 					if err := WebProxySyncLocalDNS(configDir); err != nil {
 						log.Printf("[webproxy] local DNS: %v", err)

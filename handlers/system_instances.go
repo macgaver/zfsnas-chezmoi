@@ -11,8 +11,12 @@ import (
 // system instance: starting a stopped proxy can only help.
 var systemInstanceAllowed = map[string]bool{"start": true}
 
-// systemInstanceCheck is swappable in tests.
-var systemInstanceCheck = system.IsSystemInstanceName
+// systemInstanceCheck is swappable in tests. Once the Web Proxy is disabled
+// its page is gone, so a container that could not be deleted with it must be
+// removable from Compute.
+var systemInstanceCheck = func(name string) bool {
+	return system.IsSystemInstanceName(name) && !wpFeatureOff()
+}
 
 // GuardSystemInstances refuses every state-changing call under
 // /api/lxd/instances/<name>/… (and /api/incus/instances/…) when <name> is a
