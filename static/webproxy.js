@@ -915,6 +915,7 @@
     const cont = s.container || {};
     const admin = isAdmin();
     let html = s.virt_enabled && c.enabled ? controlRow() : '';
+    html += '<div class="fw-ids-proxy"></div>';
     html += topbar('Web addresses', admin && c.domains.length && c.enabled ? `<button class="fw-btn fw-apply" id="wp-add">${icon('plus', 14)}Add web address</button>` : '');
 
     if (!s.virt_enabled) {
@@ -979,6 +980,7 @@
 
     const q = s => el.querySelector(s);
     bindControlRow(el);
+    if (window._sdnEnabled && typeof window.fwIDSProxyNotice === 'function') window.fwIDSProxyNotice();
     if (q('#wp-add')) q('#wp-add').onclick = () => hostDialog(null);
     if (q('#wp-s1')) q('#wp-s1').onclick = () => domainDialog(null);
     if (q('#wp-s3')) q('#wp-s3').onclick = () => hostDialog(null);

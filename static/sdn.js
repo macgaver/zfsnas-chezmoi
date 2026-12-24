@@ -540,9 +540,10 @@
   }
 
   // ── apply + countdown ──────────────────────────────────────────────────
-  function openApply() {
+  function openApply(onApplied) {
     if (!draft || !draft.pending_changes) return;
     confirmApply({
+      onApplied: typeof onApplied === 'function' ? onApplied : null,
       title: 'Apply changes to the router',
       summary: draft.summary,
       go: autoRevert => api('POST', '/api/sdn/apply', { auto_revert: autoRevert }),
@@ -555,7 +556,7 @@
   const arLoad = () => { try { return sessionStorage.getItem(AR_KEY) === '1'; } catch (e) { return false; } };
   const arSave = on => { try { sessionStorage.setItem(AR_KEY, on ? '1' : '0'); } catch (e) { /* storage blocked */ } };
 
-  function confirmApply({ title, summary, go }) {
+  function confirmApply({ title, summary, go, onApplied }) {
     const body = `
       <p style="margin:0 0 10px;color:var(--text-2)">These changes take effect on the router now:</p>
       <ul style="margin:0 0 14px 18px;padding:0;line-height:1.7">${summary.split(' · ').map(s => `<li>${E(s)}</li>`).join('')}</ul>
@@ -580,6 +581,7 @@
         close();
         await Promise.all([loadDraft(), loadStatus()]);
         renderPage();
+        if (onApplied) onApplied();
         if (r.data && r.data.seconds > 0) openCountdown(r.data.seconds);
         else toast('Applied', 'success');
         (r.data && r.data.warnings || []).forEach(w => toast(w, 'info'));
@@ -2187,7 +2189,7 @@
   // ── boot ───────────────────────────────────────────────────────────────
   // Shared with the pages in other files (sdn-gw-nat.js).
   window.sdnFW = {
-    E, C, icon, isAdmin, toast, api, cfg, clone, newId, PALETTE, modal, picker, seg, saveDraft, validate, rowActs, cloneDesc, info, lab,
+    E, C, icon, isAdmin, toast, api, cfg, clone, newId, PALETTE, modal, picker, seg, saveDraft, loadDraft, openApply, validate, rowActs, cloneDesc, info, lab,
     editInterface, setGwPriority, nextGwPriority, liveLinks: async () => { const r = await api('GET', '/api/sdn/interfaces/live'); if (r.ok) live = r.data || []; return live; },
     endpointOptions, epLabel, epPill, sortTables, loadCountries, countryOptions, flagOf, ccName, fmtTime, fmtCount, loadAutoGroups,
     status: () => status, page: () => page, rerender: () => renderPage(), l3,

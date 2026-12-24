@@ -763,6 +763,8 @@ func NewRouter(staticFS fs.FS, readFile func(string) ([]byte, error), appCfg *co
 	r.Handle("/api/sdn/wireguard/status", fwView(HandleSDNWireGuardStatus(appCfg))).Methods("GET")
 	r.Handle("/api/sdn/wireguard/keys", fwAdmin(http.HandlerFunc(HandleSDNWireGuardKeys))).Methods("POST")
 	r.Handle("/api/sdn/ids/status", fwView(http.HandlerFunc(HandleSDNIDSStatus))).Methods("GET")
+	r.Handle("/api/sdn/ids/proxy-advice", fwView(HandleSDNIDSProxyAdvice(appCfg))).Methods("GET")
+	r.Handle("/api/sdn/ids/proxy-advice", fwAdmin(HandleSDNIDSProxyIgnore(appCfg))).Methods("POST")
 	r.Handle("/api/sdn/ids/update", fwAdmin(HandleSDNIDSUpdate(appCfg))).Methods("POST")
 	r.Handle("/api/sdn/ids/alerts", fwView(HandleSDNIDSAlerts(appCfg))).Methods("GET")
 	r.Handle("/api/sdn/ids/alerts", fwAdmin(HandleSDNIDSClearAlerts(appCfg))).Methods("DELETE")

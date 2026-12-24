@@ -233,7 +233,75 @@ func (c *Config) validateIDS(add func(path, format string, a ...any)) {
 // IDSPaths are the files the Suricata configuration points at.
 type IDSPaths struct {
 	RulesDir, LogDir, Socket, Threshold string
+	// Proxy is the web proxy instance's address ("" = none): see idsExternal.
+	Proxy string
+	// CPUs of this server: Suricata runs one capture thread per CPU and
+	// interface (0 = not known).
+	CPUs int
 }
+
+// idsRingSize is the capture buffer of one thread, in packets. Suricata's own
+// default shares a fixed ~1000 packets among the threads, so the more CPUs,
+// the less each can hold (about 160 packets with 16): any short pause then
+// loses traffic, and the attacks in it. Here every thread gets 4000 (about
+// 6.5 MB), less beyond 16 CPUs to stay near 100 MB per interface.
+func idsRingSize(cpus int) int {
+	if cpus <= 16 {
+		return 4000
+	}
+	return max(1000, 64000/cpus)
+}
+
+// IDSProxyCategories: the ET Open groups worth having when a web proxy
+// publishes apps. Visitors reach the proxy over HTTPS, which Suricata cannot
+// read, but the proxy's own hop to an app is usually plain HTTP.
+var IDSProxyCategories = []string{"emerging-attack_response", "emerging-exploit", "emerging-scan", "emerging-web_server", "emerging-web_specific_apps"}
+
+// idsExternal lists everything outside home, plus the web proxy. Most web
+// attack signatures only match "outside → our servers"; on its hop to an app
+// the proxy speaks for an outside visitor, so it has to count as outside too
+// (it stays in HOME_NET as well: it is also one of our servers). Written as
+// plain prefixes because Suricata cannot combine a negation with an exception.
+func idsExternal(home []string, proxy netip.Addr) string {
+	rest := []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}
+	for _, h := range home {
+		hp, err := netip.ParsePrefix(h)
+		if err != nil || !hp.Addr().Is4() {
+			continue
+		}
+		hp = hp.Masked()
+		var next []netip.Prefix
+		for _, r := range rest {
+			if !r.Overlaps(hp) {
+				next = append(next, r)
+				continue
+			}
+			// Halve r until hp is reached, keeping the halves without it.
+			for r.Bits() < hp.Bits() {
+				lo := netip.PrefixFrom(r.Addr(), r.Bits()+1)
+				b := r.Addr().As4()
+				b[r.Bits()/8] |= 1 << (7 - r.Bits()%8)
+				hi := netip.PrefixFrom(netip.AddrFrom4(b), r.Bits()+1)
+				if lo.Overlaps(hp) {
+					next, r = append(next, hi), lo
+				} else {
+					next, r = append(next, lo), hi
+				}
+			}
+		}
+		rest = next
+	}
+	sort.Slice(rest, func(i, j int) bool { return rest[i].Addr().Less(rest[j].Addr()) })
+	out := make([]string, 0, len(rest)+2)
+	for _, r := range rest {
+		out = append(out, r.String())
+	}
+	return "[" + strings.Join(append(out, "::/0", proxy.String()+"/32"), ",") + "]"
+}
+
+// IDSProxyMark starts the line that names the web proxy's address in the
+// Suricata configuration (read back when Incus cannot be asked, at boot).
+const IDSProxyMark = "# web proxy: "
 
 // RenderSuricataYAML is a complete, minimal Suricata configuration: our
 // address groups, af-packet on the watched devices, alert-only EVE to the
@@ -281,7 +349,14 @@ func RenderSuricataYAML(c *Config, p IDSPaths) string {
 	}
 	var b strings.Builder
 	b.WriteString("%YAML 1.1\n---\n# Managed by ZNAS Firewall — rewritten on every apply and at boot.\n")
-	fmt.Fprintf(&b, "vars:\n  address-groups:\n    HOME_NET: \"[%s]\"\n    EXTERNAL_NET: \"!$HOME_NET\"\n", strings.Join(home, ","))
+	external, xff := "!$HOME_NET", ""
+	if proxy, err := netip.ParseAddr(p.Proxy); err == nil && proxy.Is4() {
+		external = idsExternal(home, proxy)
+		b.WriteString(IDSProxyMark + proxy.String() + "\n")
+		// The visitor's address, as the proxy passes it on to the app.
+		xff = "      xff:\n        enabled: yes\n        mode: extra-data\n        deployment: reverse\n        header: X-Forwarded-For\n"
+	}
+	fmt.Fprintf(&b, "vars:\n  address-groups:\n    HOME_NET: \"[%s]\"\n    EXTERNAL_NET: \"%s\"\n", strings.Join(home, ","), external)
 	for _, g := range []string{"HTTP_SERVERS", "SMTP_SERVERS", "SQL_SERVERS", "DNS_SERVERS", "TELNET_SERVERS", "DC_SERVERS",
 		"DNP3_SERVER", "DNP3_CLIENT", "MODBUS_CLIENT", "MODBUS_SERVER", "ENIP_CLIENT", "ENIP_SERVER"} {
 		fmt.Fprintf(&b, "    %s: \"$HOME_NET\"\n", g)
@@ -306,7 +381,7 @@ func RenderSuricataYAML(c *Config, p IDSPaths) string {
       enabled: yes
       filetype: unix_dgram
       filename: %s
-      types:
+%s      types:
         - alert:
             tagged-packets: no
 logging:
@@ -315,14 +390,14 @@ logging:
     - console:
         enabled: yes
 af-packet:
-`, p.Socket)
+`, p.Socket, xff)
 	for i, dev := range c.IDSDevices() {
 		// checksum-checks: no: what the capture sees on PPPoE, VPN
 		// (GRO-merged WireGuard) or offloading NICs is often not final yet,
 		// and validating it again only raises "invalid checksum" alerts.
 		// The cost: a segment with a wrong checksum, which the receiver drops,
 		// is still inspected as part of its stream.
-		fmt.Fprintf(&b, "  - interface: %s\n    cluster-id: %d\n    cluster-type: cluster_flow\n    defrag: yes\n    tpacket-v3: yes\n    checksum-checks: no\n", dev, 99-i)
+		fmt.Fprintf(&b, "  - interface: %s\n    cluster-id: %d\n    cluster-type: cluster_flow\n    defrag: yes\n    tpacket-v3: yes\n    ring-size: %d\n    checksum-checks: no\n", dev, 99-i, idsRingSize(p.CPUs))
 	}
 	b.WriteString(`app-layer:
   protocols:

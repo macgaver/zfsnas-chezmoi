@@ -401,6 +401,9 @@ type AppConfig struct {
 	// addition to Port. Binding the privileged port from the non-root service
 	// account is granted via a systemd CAP_NET_BIND_SERVICE drop-in.
 	BindPort443 bool `json:"bind_port_443,omitempty"`
+	// IDSProxyIgnored: parts of the "protect the web proxy" intrusion
+	// detection notice an admin chose to ignore (SDNIDSProxyAdvice.Items).
+	IDSProxyIgnored []string `json:"ids_proxy_ignored,omitempty"`
 	// ComposeBaseImage is the LXC base image used for Compose stacks
 	// ("alpine" | "debian" | "ubuntu"). Empty defaults to "debian".
 	ComposeBaseImage string `json:"compose_base_image,omitempty"`

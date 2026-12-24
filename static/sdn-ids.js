@@ -159,7 +159,7 @@
     const label = g => g.replace(/^emerging-/, '').replace(/_/g, ' ');
     const upd = u.running ? 'Downloading rules…' : (u.updated_at && !u.updated_at.startsWith('0001')
       ? `Rules from ${F.fmtTime(u.updated_at)} · ${F.fmtCount(u.rules_enabled || 0)} active` : 'No rules downloaded yet');
-    return `
+    return `<div class="fw-ids-proxy" data-recall="1"></div>
       ${!st.installed ? `<div class="fw-safemode" style="background:rgba(255,214,10,.10);border-color:rgba(255,214,10,.4)">${F.icon('info', 16)}<div>Intrusion detection needs the <b>suricata</b> package on this server.</div><span style="flex:1"></span>${admin ? '<button class="fw-btn" id="fw-ids-install">Install</button>' : ''}</div>` : ''}
       <div class="fw-card" style="flex-direction:row;align-items:center;gap:14px;flex-wrap:wrap">
         <div style="flex:1;min-width:240px"><b>Intrusion detection (Suricata)</b><div style="color:var(--text-3);font-size:12.5px;margin-top:3px">Inspects the traffic of the watched interfaces and raises alerts — it never blocks by itself. Use “Block” on an alert to add firewall rules.</div></div>
@@ -199,6 +199,7 @@
   }
 
   function wireSettings(root) {
+    window.fwIDSProxyNotice();
     const s = ids();
     root.querySelectorAll('[data-sidn]').forEach(el => el.onclick = e => { e.preventDefault(); window.fwIDSRulePopup(Number(el.dataset.sidn), { suppressed: true }); });
     const inst = root.querySelector('#fw-ids-install');
@@ -270,11 +271,68 @@
     };
   }
 
+  // ── notice: detection for the web proxy ────────────────────────────────
+  // Shown on the Web Proxy and Intrusion detection pages (any element with
+  // class fw-ids-proxy) while something is missing to see attacks that come
+  // through the proxy. Enable = add it to the draft and open Apply.
+  let advice = null, adviceAt = 0, adviceBusy = null;
+  const adviceLabel = g => ({ 'emerging-web_server': 'web servers', 'emerging-web_specific_apps': 'web applications', 'emerging-scan': 'scanners', 'emerging-attack_response': 'attack responses', 'emerging-exploit': 'exploits' }[g] || g.replace(/^emerging-/, '').replace(/_/g, ' '));
+  async function loadAdvice(force) {
+    if (!force && Date.now() - adviceAt < 60000) return;
+    if (!adviceBusy) adviceBusy = (async () => {
+      const r = await F.api('GET', '/api/sdn/ids/proxy-advice');
+      advice = r.ok ? r.data : null; adviceAt = Date.now(); adviceBusy = null;
+    })();
+    await adviceBusy;
+  }
+  function paintAdvice() {
+    document.querySelectorAll('.fw-ids-proxy').forEach(el => {
+      const a = advice && advice.advice, admin = F.isAdmin();
+      if (!a || !(advice.show || (advice.ignored && el.dataset.recall))) { el.innerHTML = ''; return; }
+      if (!advice.show) {
+        el.innerHTML = `<div class="fw-note" style="margin:10px 2px 0">${F.icon('info', 12)} You ignored the recommended Web Proxy detection rules.${admin ? ' <a href="#" data-adv="recall">Show them</a>' : ''}</div>`;
+      } else {
+        const n = a.categories.length;
+        const parts = [];
+        if (n) parts.push(`turn on ${n === 1 ? 'this category' : 'these categories'}: <b>${a.categories.map(g => F.E(adviceLabel(g))).join(', ')}</b>`);
+        if (a.network) parts.push(`watch the proxy's network <b>${F.E(a.network.name)}</b>`);
+        const https = a.https_hosts ? ` ${a.https_hosts} of your ${a.hosts} active web address${a.hosts > 1 ? 'es' : ''} use${a.https_hosts > 1 ? '' : 's'} HTTPS up to the app and cannot be inspected.` : '';
+        el.innerHTML = `<div class="fw-safemode fw-advice" style="margin:0 0 12px;flex-wrap:wrap">${F.icon('info', 18)}
+          <div style="flex:1;min-width:260px"><div style="font-weight:600">Intrusion detection is not fully protecting your Web Proxy</div>
+          <div style="color:var(--text-2);margin-top:3px">Recommended: ${parts.join(', and ')}. Visits are encrypted up to the proxy, so attacks can only be recognised between the proxy and your apps.${F.E(https)} Expect more alerts and some extra memory use.</div></div>
+          ${admin ? '<button class="fw-btn" data-adv="ignore">Ignore</button><button class="fw-btn fw-apply" data-adv="enable">Enable them</button>' : ''}</div>`;
+      }
+      el.querySelectorAll('[data-adv]').forEach(b => b.onclick = ev => { ev.preventDefault(); adviceAct(b.dataset.adv, b); });
+    });
+  }
+  async function adviceAct(what, btn) {
+    btn.disabled = true;
+    if (what !== 'enable') {
+      const r = await F.api('POST', '/api/sdn/ids/proxy-advice', { ignore: what === 'ignore' });
+      if (!r.ok) { btn.disabled = false; F.toast((r.data && r.data.error) || 'Could not save', 'error'); return; }
+      await loadAdvice(true); paintAdvice();
+      return;
+    }
+    await F.loadDraft();
+    const a = advice.advice;
+    const ok = await F.saveDraft(n => {
+      n.ids.categories = [...new Set([...(n.ids.categories || []), ...a.categories])];
+      n.ids.networks = n.ids.networks || [];
+      if (a.network && !n.ids.networks.some(x => x.name === a.network.name)) n.ids.networks.push({ name: a.network.name, subnet: a.network.subnet });
+    });
+    btn.disabled = false;
+    if (ok) F.openApply(async () => { await loadAdvice(true); paintAdvice(); });
+  }
+  window.fwIDSProxyNotice = async force => { if (!F) return; paintAdvice(); await loadAdvice(force); paintAdvice(); };
+
   // ── alerts page ────────────────────────────────────────────────────────
   // Is this alert group silenced: its signature suppressed for everyone, or
   // for one of its two addresses? (A suppression for another address leaves
   // this group free to be suppressed too.)
   const builtinSup = () => (st && st.builtin_suppressed) || [];
+  // An alert on the web proxy's hop to an app without an outside visitor (not
+  // known, or on your own network): blocking would only cut off your own app.
+  const unknownVisitor = a => !!a.via && !a.incoming;
   const silencedGroup = a => builtinSup().some(x => x.sid === a.sid) || ids().suppressed.some(x => x.sid === a.sid && (!x.ip || x.ip === a.src || x.ip === a.dst));
   function alertsHTML() {
     const s = ids(), admin = F.isAdmin();
@@ -293,7 +351,7 @@
       const i = ifaceById(a.interface);
       return `<tr><td data-v="${a.severity}"><span class="fw-sevb ${sc}">${sl}</span></td>
         <td style="white-space:normal;min-width:220px;max-width:340px"><div style="color:var(--text)">${F.E(a.signature)}</div><small style="color:var(--text-3)">${F.E(a.category || '')} · <a href="#" class="fw-sidlink" data-sid="${k}" title="What is this signature about?">sid ${F.E(a.sid)}</a></small>${silenced(a) ? ' <span class="fw-badge none" title="This signature is suppressed: no new alert once the suppression is applied. Those seen before stay in the history.">suppressed</span>' : ''}</td>
-        <td class="fw-mono fw-ipcell" data-v="${F.E(a.src_inside || a.src)}" data-ipcard="${k}"><div>${flag(a.src_cc)}${host(a.src, a.src_inside)} ${a.dir === 'internal' ? '<span class="fw-dir" style="margin-left:4px;background:var(--surface2);color:var(--text-3)">internal</span>' : `<span class="fw-dir ${a.incoming ? 'in' : 'out'}" style="margin-left:4px">${a.incoming ? '→ in' : 'out →'}</span>`}${a.dir === 'in' && a.open === false ? ' <span class="fw-badge none" title="No forward or allow rule opens this port: the firewall dropped it">closed port</span>' : ''}</div>
+        <td class="fw-mono fw-ipcell" data-v="${F.E(a.src_inside || a.src)}" data-ipcard="${k}"><div>${flag(a.src_cc)}${host(a.src, a.src_inside)} ${a.dir === 'internal' ? '<span class="fw-dir" style="margin-left:4px;background:var(--surface2);color:var(--text-3)">internal</span>' : `<span class="fw-dir ${a.incoming ? 'in' : 'out'}" style="margin-left:4px">${a.incoming ? '→ in' : 'out →'}</span>`}${a.via ? `<span class="fw-natb" title="${a.via === a.src ? 'Sent by the web proxy for a visitor; this alert does not say which one' : 'This visitor came through the web proxy'}">PROXY</span>` : ''}${a.dir === 'in' && a.open === false ? ' <span class="fw-badge none" title="No forward or allow rule opens this port: the firewall dropped it">closed port</span>' : ''}</div>
           <div style="margin-top:3px">${flag(a.dst_cc)}${host(a.dst, a.dst_inside)}${a.port_count > 1
           ? ` <small title="${F.E((a.ports || []).join(', ') + (a.port_count > (a.ports || []).length ? ', …' : ''))}" style="color:var(--accent-warn)">${F.E(a.port_count)} ports</small>`
           : (a.dst_port ? ':' + F.E(a.dst_port) : '')} <small style="color:var(--text-3)">${F.E(a.proto)}</small></div></td>
@@ -302,7 +360,7 @@
           : F.E(typeof window.ifLabel === 'function' ? window.ifLabel(a.in_iface) : a.in_iface)}</td>
         <td class="fw-mono" data-v="${a.count || 0}">${F.E(F.fmtCount(a.count))}</td><td data-v="${new Date(a.last).getTime() || 0}" title="First seen ${F.E(F.fmtTime(a.first))}">${F.E(F.fmtTime(a.last))}</td>
         <td>${admin ? `<span style="display:inline-flex;gap:4px">
-          <button class="fw-icon-btn" data-block="${k}" ${blocked(a.incoming ? a.src : a.dst) ? 'disabled title="Already blocked"' : ''} title="Block all traffic with ${F.E(a.incoming ? a.src : a.dst)}">${F.icon('x-circle', 12)}Block</button>
+          <button class="fw-icon-btn" data-block="${k}" ${unknownVisitor(a) ? `disabled title="${a.via === a.src ? 'The visitor behind the web proxy is not known for this alert' : 'This visitor is on your own network: blocking here would cut off your app'}"` : blocked(a.incoming ? a.src : a.dst) ? 'disabled title="Already blocked"' : ''} title="Block all traffic with ${F.E(a.incoming ? a.src : a.dst)}">${F.icon('x-circle', 12)}Block</button>
           <button class="fw-icon-btn" data-sup="${k}" ${silenced(a) ? 'disabled title="Already suppressed"' : 'title="Stop alerting on this signature"'}>${F.icon('eye-off', 12)}</button></span>` : ''}</td></tr>`;
     }).join('');
     return `
@@ -362,10 +420,11 @@
       const box = document.createElement('div');
       box.innerHTML = `<p style="margin-top:0"><b>${F.E(a.signature)}</b> (sid ${F.E(a.sid)})</p><div id="fw-sup-who"></div>`;
       let who = 'all';
-      F.seg(box.querySelector('#fw-sup-who'), [['all', 'For everyone'], ['ip', 'Only for ' + (a.incoming ? a.src : a.dst)]], who, v => { who = v; });
+      const supIP = a.incoming && !a.via ? a.src : a.dst; // through the web proxy, Suricata sees the proxy and the app, not the visitor
+      F.seg(box.querySelector('#fw-sup-who'), [['all', 'For everyone'], ['ip', 'Only for ' + supIP]], who, v => { who = v; });
       F.modal({ title: 'Suppress this signature', body: box, buttons: [{ label: 'Cancel' }, { label: 'Suppress', cls: 'btn-primary', onClick: close => { close(); F.saveDraft(n => {
         n.ids.suppressed = n.ids.suppressed || [];
-        n.ids.suppressed.push({ sid: a.sid, ip: who === 'ip' ? (a.incoming ? a.src : a.dst) : '', note: a.signature.slice(0, 80) });
+        n.ids.suppressed.push({ sid: a.sid, ip: who === 'ip' ? supIP : '', note: a.signature.slice(0, 80) });
       }).then(ok => { if (ok) F.toast('Suppression added to the draft — Apply to use it', 'success'); }); } }] });
     };
     root.querySelectorAll('[data-block]').forEach(b => b.onclick = () => openBlock(list[Number(b.dataset.block)]));

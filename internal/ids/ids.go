@@ -8,6 +8,7 @@ package ids
 import (
 	"compress/gzip"
 	"encoding/json"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -32,6 +33,25 @@ type Event struct {
 	// Src (our public address, outgoing) or Dst (incoming, port forward)
 	// really was, found in the connection-tracking table.
 	SrcInside, DstInside string
+	// XFF is the X-Forwarded-For address of the request, whoever wrote it:
+	// only to be believed when Src is our own web proxy (see FromProxy).
+	XFF string
+	// Via is the web proxy's address when the connection is the proxy's own
+	// hop to an app. Src is then the visitor, or still the proxy when the
+	// alert did not carry the visitor's address.
+	Via string
+}
+
+// FromProxy credits an alert raised on the web proxy's hop to an app to the
+// visitor behind it.
+func (e *Event) FromProxy(proxy netip.Addr) {
+	if s, err := netip.ParseAddr(e.Src); err != nil || !proxy.IsValid() || s != proxy {
+		return
+	}
+	e.Via = e.Src
+	if v, err := netip.ParseAddr(e.XFF); err == nil {
+		e.Src = v.Unmap().String()
+	}
 }
 
 type eve struct {
@@ -56,6 +76,10 @@ type eve struct {
 		Category  string `json:"category"`
 		Severity  int    `json:"severity"`
 	} `json:"alert"`
+	XFF  string `json:"xff"`
+	HTTP *struct {
+		XFF string `json:"xff"`
+	} `json:"http"`
 }
 
 // ParseEVE decodes one EVE record; ok is false for anything but an alert.
@@ -77,7 +101,11 @@ func ParseEVE(b []byte) (Event, bool) {
 	case r.Direction == "to_client":
 		src, dst, sp, dp = dst, src, dp, sp
 	}
-	return Event{Time: t, InIface: r.InIface, Src: src, Dst: dst, SrcPort: sp, DstPort: dp,
+	xff := r.XFF
+	if xff == "" && r.HTTP != nil {
+		xff = r.HTTP.XFF
+	}
+	return Event{XFF: xff, Time: t, InIface: r.InIface, Src: src, Dst: dst, SrcPort: sp, DstPort: dp,
 		Proto: r.Proto, SID: r.Alert.SID, Signature: r.Alert.Signature, Category: r.Alert.Category, Severity: r.Alert.Severity}, true
 }
 
@@ -97,6 +125,7 @@ type Group struct {
 	InIface   string    `json:"in_iface"`
 	SrcInside string    `json:"src_inside,omitempty"` // the inside host behind Src (our public address, NAT)
 	DstInside string    `json:"dst_inside,omitempty"` // the inside host behind Dst (port forward)
+	Via       string    `json:"via,omitempty"`        // the web proxy, when Src is its visitor (or itself: visitor unknown)
 	Count     int64     `json:"count"`
 	First     time.Time `json:"first"`
 	Last      time.Time `json:"last"`
@@ -175,7 +204,7 @@ func (s *Store) Path() string {
 
 func (s *Store) Add(e Event) {
 	g := Group{SID: e.SID, Signature: e.Signature, Category: e.Category, Severity: e.Severity, Src: e.Src, Dst: e.Dst,
-		Proto: e.Proto, InIface: e.InIface, SrcInside: e.SrcInside, DstInside: e.DstInside}
+		Proto: e.Proto, InIface: e.InIface, SrcInside: e.SrcInside, DstInside: e.DstInside, Via: e.Via}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	k := g.key()
@@ -192,6 +221,7 @@ func (s *Store) Add(e Event) {
 			cur.Last = e.Time
 		}
 		cur.Signature, cur.Category, cur.Severity, cur.InIface = e.Signature, e.Category, e.Severity, e.InIface
+		cur.Via = e.Via
 		return
 	}
 	g.Count, g.First, g.Last = 1, e.Time, e.Time

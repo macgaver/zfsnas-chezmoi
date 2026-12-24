@@ -4,10 +4,12 @@ package handlers
 // alerts list, and ZNAS alert notifications for serious IDS alerts.
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,6 +34,74 @@ func HandleSDNIDSStatus(w http.ResponseWriter, r *http.Request) {
 		"default_categories": sdn.IDSDefaultCategories,
 		"builtin_suppressed": sdn.IDSBuiltinSuppressed,
 	})
+}
+
+// sdnIDSProxyMu guards AppConfig.IDSProxyIgnored.
+var sdnIDSProxyMu sync.Mutex
+
+// HandleSDNIDSProxyAdvice — GET /api/sdn/ids/proxy-advice: what intrusion
+// detection lacks to see attacks sent through the web proxy. show: there is
+// something to say; ignored: an admin chose to hide all of it.
+func HandleSDNIDSProxyAdvice(appCfg *config.AppConfig) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, err := sdnStoreFor(appCfg).LoadConfirmed()
+		if err != nil {
+			jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		a, ok := system.SDNIDSProxyAdviceFor(c)
+		items := a.Items()
+		sdnIDSProxyMu.Lock()
+		ignored := len(items) > 0
+		for _, it := range items {
+			ignored = ignored && slices.Contains(appCfg.IDSProxyIgnored, it)
+		}
+		sdnIDSProxyMu.Unlock()
+		missing := ok && len(items) > 0
+		jsonOK(w, map[string]any{"show": missing && !ignored, "ignored": missing && ignored, "advice": a})
+	}
+}
+
+// HandleSDNIDSProxyIgnore — POST /api/sdn/ids/proxy-advice {ignore}: hide the
+// notice for what is missing now (something new shows it again), or bring it
+// back.
+func HandleSDNIDSProxyIgnore(appCfg *config.AppConfig) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Ignore bool `json:"ignore"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			jsonErr(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+		var items []string
+		if body.Ignore {
+			c, err := sdnStoreFor(appCfg).LoadConfirmed()
+			if err != nil {
+				jsonErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			a, _ := system.SDNIDSProxyAdviceFor(c)
+			items = a.Items()
+		}
+		sdnIDSProxyMu.Lock()
+		defer sdnIDSProxyMu.Unlock()
+		old := appCfg.IDSProxyIgnored
+		appCfg.IDSProxyIgnored = items
+		if err := config.SaveAppConfig(appCfg); err != nil {
+			appCfg.IDSProxyIgnored = old
+			jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		sess := MustSession(r)
+		details := "web proxy detection notice shown again"
+		if body.Ignore {
+			details = "web proxy detection notice ignored"
+		}
+		audit.Log(audit.Entry{User: sess.Username, Role: sess.Role, Action: audit.ActionUpdateSettings, Target: "ids",
+			Result: audit.ResultOK, Details: details})
+		jsonOK(w, map[string]bool{"ok": true})
+	}
 }
 
 // HandleSDNIDSUpdate — POST /api/sdn/ids/update: download the rules now
@@ -326,8 +396,14 @@ func StartSDNIDSAlerts(appCfg *config.AppConfig) {
 			}
 			return inside + " (via " + public + ")"
 		}
+		from := behind(e.Src, e.SrcInside)
+		if e.Via != "" && e.Via != e.Src {
+			from = e.Src + " (through the web proxy)"
+		} else if e.Via != "" {
+			from = "a web proxy visitor (" + e.Src + ")"
+		}
 		body := fmt.Sprintf("%s (signature %d, %s severity)\n%s:%d → %s:%d %s on %s at %s.\nCategory: %s",
-			e.Signature, e.SID, sev, behind(e.Src, e.SrcInside), e.SrcPort, behind(e.Dst, e.DstInside), e.DstPort, e.Proto, e.InIface, e.Time.Local().Format("15:04:05"), e.Category)
+			e.Signature, e.SID, sev, from, e.SrcPort, behind(e.Dst, e.DstInside), e.DstPort, e.Proto, e.InIface, e.Time.Local().Format("15:04:05"), e.Category)
 		go func() {
 			if err := alerts.Send(key, "IDS: "+e.Signature, "Firewall IDS Alert", body); err != nil {
 				log.Printf("[alerts] ids: %v", err)

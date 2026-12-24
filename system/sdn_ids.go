@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -141,7 +142,31 @@ func SDNIDSDir(statsDir string) string {
 
 func sdnIDSPaths(c *sdn.Config) sdn.IDSPaths {
 	return sdn.IDSPaths{RulesDir: filepath.Join(SDNIDSDir(c.Settings.StatsDir), "rules"), LogDir: "/run/znas-sdn-ids",
-		Socket: sdnIDSSocket, Threshold: sdnIDSThreshold}
+		Socket: sdnIDSSocket, Threshold: sdnIDSThreshold, CPUs: runtime.NumCPU()}
+}
+
+// sdnIDSPathsLive: sdnIDSPaths with the web proxy's current address. While
+// Incus cannot tell (boot, instance stopped), the address already in the
+// configuration is kept, so Suricata is not restarted for nothing.
+func sdnIDSPathsLive(c *sdn.Config) sdn.IDSPaths {
+	p := sdnIDSPaths(c)
+	if !sdnWebProxyOn() {
+		return p
+	}
+	if IncusUsable() {
+		if a, ok := sdnIDSProxyAddr(); ok {
+			p.Proxy = a.String()
+			return p
+		}
+	}
+	b, _ := os.ReadFile(sdnIDSConf)
+	for _, l := range strings.Split(string(b), "\n") {
+		if a, ok := strings.CutPrefix(l, sdn.IDSProxyMark); ok {
+			p.Proxy = strings.TrimSpace(a)
+			break
+		}
+	}
+	return p
 }
 
 // sdnIDSFiles writes (or, IDS off, removes) the Suricata config and the
@@ -171,7 +196,7 @@ func sdnIDSFiles(c *sdn.Config) (confChanged, thrChanged bool, err error) {
 	if thrChanged, err = write(sdnIDSThreshold, sdn.RenderThreshold(c)); err != nil {
 		return
 	}
-	confChanged, err = write(sdnIDSConf, sdn.RenderSuricataYAML(c, sdnIDSPaths(c)))
+	confChanged, err = write(sdnIDSConf, sdn.RenderSuricataYAML(c, sdnIDSPathsLive(c)))
 	return
 }
 
@@ -430,6 +455,43 @@ func sdnIDSUpdate(c *sdn.Config, st *SDNIDSState) error {
 	return nil
 }
 
+var sdnIDSInstalled = SDNSuricataInstalled // a var for tests
+
+// sdnIDSFollowProxy rewrites the Suricata configuration when the web proxy was
+// turned on or off, or got another address, since it was written; Suricata is
+// restarted only if something changed. At portal start this is what fills in
+// the address: Incus has not answered yet when the firewall is refreshed.
+func sdnIDSFollowProxy(st sdn.Store, load func() *sdn.Config) {
+	if !IncusUsable() || !sdnIDSInstalled() {
+		return
+	}
+	unlock, err := st.Lock() // never in the middle of an apply or a revert
+	if err != nil {
+		return
+	}
+	defer unlock()
+	if _, pending := SDNPendingRevert(st); pending || SDNSafeModeReason() != "" {
+		return
+	}
+	c := load()
+	if c == nil || !c.IDSRuns() {
+		return
+	}
+	conf, thr, err := sdnIDSFiles(c)
+	if err != nil {
+		log.Printf("[sdn] IDS configuration: %v", err)
+		return
+	}
+	if conf || thr {
+		log.Printf("[sdn] IDS configuration updated for the web proxy or a watched network")
+		var res SDNApplyResult
+		sdnApplyIDS(c, conf, thr, &res)
+		for _, w := range res.Warnings {
+			log.Printf("[sdn] %s", w)
+		}
+	}
+}
+
 // StartSDNIDSUpdater checks every 30 min whether the rules need an update
 // (first enable, changed choices, a day old). load returns the running
 // configuration (nil when the Firewall is off).
@@ -437,6 +499,7 @@ func StartSDNIDSUpdater(load func() *sdn.Config) {
 	go func() {
 		time.Sleep(2 * time.Minute)
 		for {
+			sdnIDSFollowProxy(sdn.Store{Dir: sdnConfigDir}, load)
 			if c := load(); c != nil && SDNIDSNeedsUpdate(c) && SDNSuricataInstalled() {
 				_ = SDNIDSUpdate(c)
 			}
@@ -475,10 +538,10 @@ var sdnIDSRelay struct {
 // SDNIDSRelayRefresh re-reads the filter's setting and the proxy's address.
 func SDNIDSRelayRefresh() {
 	on, proxy := false, netip.Addr{}
-	if c, err := (sdn.Store{Dir: sdnConfigDir}).LoadConfirmed(); err == nil && c != nil && !c.IDS.ShowProxyRelayDecode {
-		if ip, ok := sdnIDSProxyAddr(); ok {
-			on, proxy = true, ip
-		}
+	if ip, ok := sdnIDSProxyAddr(); ok {
+		proxy = ip
+		c, err := (sdn.Store{Dir: sdnConfigDir}).LoadConfirmed()
+		on = err == nil && c != nil && !c.IDS.ShowProxyRelayDecode
 	}
 	r := &sdnIDSRelay
 	r.mu.Lock()
@@ -495,6 +558,13 @@ func SDNIDSRelayNoise(category, src, dst string) bool {
 	if category != ids.CategoryDecode {
 		return false // cheap exit before any lookup
 	}
+	on, proxy := sdnIDSRelayNow()
+	return on && ids.IsProxyRelayDecode(category, src, dst, proxy)
+}
+
+// sdnIDSRelayNow: is the filter on, and the web proxy's address, as last
+// known (refreshed in the background, never waited for).
+func sdnIDSRelayNow() (bool, netip.Addr) {
 	r := &sdnIDSRelay
 	r.mu.Lock()
 	if time.Since(r.at) > 2*time.Minute && !r.refreshing {
@@ -503,7 +573,7 @@ func SDNIDSRelayNoise(category, src, dst string) bool {
 	}
 	on, proxy := r.on, r.proxy
 	r.mu.Unlock()
-	return on && ids.IsProxyRelayDecode(category, src, dst, proxy)
+	return on, proxy
 }
 
 // sdnIDSStorePath: where alerts are kept ("" = RAM only, no pool chosen).
@@ -518,6 +588,7 @@ func sdnIDSStorePath(statsDir string) string {
 // 10 minutes. statsDir returns the current statistics directory.
 func StartSDNIDSIngest(statsDir func() string) {
 	sdnIDSStoreOnce.Do(func() { sdnIDSStore = ids.NewStore(sdnIDSStorePath(statsDir())) })
+	go sdnIDSRelayNow() // know the web proxy before the first alert
 	go func() {
 		for {
 			if err := sdnIDSListen(); err != nil {
@@ -564,7 +635,10 @@ func sdnIDSListen() error {
 			if SDNIDSRelayNoise(e.Category, e.Src, e.Dst) {
 				continue
 			}
-			sdnIDSNATResolver.resolve(&e, time.Now())
+			_, proxy := sdnIDSRelayNow()
+			if e.FromProxy(proxy); e.Via == "" {
+				sdnIDSNATResolver.resolve(&e, time.Now())
+			}
 			SDNIDSStore().Add(e)
 			if SDNIDSOnAlert != nil {
 				SDNIDSOnAlert(e)
