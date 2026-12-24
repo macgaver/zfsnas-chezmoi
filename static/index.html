@@ -7496,14 +7496,18 @@ Select the Console tab to load.</pre>
                 </div>
               </div>
               <input type="range" id="swappiness-slider" min="0" max="100" step="1" value="60"
-                     oninput="swappinessUiSync()" style="width:100%;appearance:none;height:8px;border-radius:4px;outline:none;cursor:pointer;
+                     oninput="_swappinessTouched=true;swappinessUiSync()" style="width:100%;appearance:none;height:8px;border-radius:4px;outline:none;cursor:pointer;
                      background:linear-gradient(to right,
                        #6e7681 0%, #6e7681 1%,
                        #3fb950 1%, #3fb950 10%,
                        #f0b429 10%, #f0b429 40%,
                        #f85149 40%, #f85149 100%);">
-              <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-3);margin-top:3px;">
-                <span>0</span><span>10</span><span>40</span><span>100</span>
+              <!-- Each number sits at its own place on the 0..100 track, under the colour change it names. -->
+              <div id="swappiness-scale" style="position:relative;height:13px;font-size:10px;color:var(--text-3);margin-top:3px;">
+                <span style="position:absolute;left:0;">0</span>
+                <span style="position:absolute;left:10%;transform:translateX(-50%);">10</span>
+                <span style="position:absolute;left:40%;transform:translateX(-50%);">40</span>
+                <span style="position:absolute;right:0;">100</span>
               </div>
             </div>
 
@@ -14560,6 +14564,9 @@ async function renderMemCompCard(s) {
 // there is one source of truth (system.RecommendedSwappiness) rather than a
 // number duplicated in the markup.
 let _swappinessState = null;
+// Set once the user moves the slider. Until then the card shows the system's
+// own value, which can be above the slider's 0..100 (Linux accepts up to 200).
+let _swappinessTouched = false;
 
 async function swappinessLoad() {
   try {
@@ -14571,6 +14578,7 @@ async function swappinessLoad() {
   const slider = document.getElementById('swappiness-slider');
   if (!slider) return;
   if (st.current >= 0) slider.value = st.current;
+  _swappinessTouched = false;
 
   // Pin the "recommended" arrow over its value on the 0..100 track.
   const marker = document.getElementById('swappiness-marker');
@@ -14588,6 +14596,8 @@ function _swappinessBand(v) {
                         why:'Guest memory stays resident under normal conditions; the kernel still has an escape valve.' };
   if (v <= 40) return { fg:'#f0b429', bg:'rgba(240,180,41,0.15)', label:'moderate',
                         why:'Idle guest memory can still be paged out during pressure, but less eagerly than the default.' };
+  if (v > 100) return { fg:'#f85149', bg:'rgba(248,81,73,0.15)', label:'above this slider’s range',
+                        why:'Set by the system, usually together with compressed RAM. It stays as it is unless you move the slider and press Apply.' };
   return { fg:'#f85149', bg:'rgba(248,81,73,0.15)', label:'aggressive',
            why:'Idle VM memory will be paged out even with RAM free. Paging it back in can stall the guest.' };
 }
@@ -14596,7 +14606,7 @@ function _swappinessRenderLive(st) {
   const el = document.getElementById('swappiness-live');
   if (!el) return;
   const cur = st.current < 0 ? 'unknown'
-            : st.current + (st.persisted ? '' : ' (not persisted — reverts on reboot)');
+            : st.current + (st.persisted ? '' : ' (not set by ZNAS: system value)');
   if (!st.devices || !st.devices.length) {
     el.innerHTML = `Current: ${esc(String(cur))}<br>No swap device configured — this setting has no effect.`;
     return;
@@ -14623,10 +14633,10 @@ function _fmtMB(mb) {
 function swappinessUiSync() {
   const slider = document.getElementById('swappiness-slider');
   if (!slider || !_swappinessState) return;
-  const v = parseInt(slider.value, 10);
+  const v = _swappinessTouched ? parseInt(slider.value, 10) : _swappinessState.current;
   const b = _swappinessBand(v);
   const val = document.getElementById('swappiness-value');
-  if (val) { val.textContent = v; val.style.color = b.fg; }
+  if (val) { val.textContent = v < 0 ? '' : v; val.style.color = b.fg; }
   const verdict = document.getElementById('swappiness-verdict');
   if (verdict) verdict.innerHTML = `<strong style="color:${b.fg};">${esc(b.label)}</strong> — ${b.why}`;
   const btn = document.getElementById('swappiness-save');
@@ -14648,6 +14658,7 @@ async function swappinessSave() {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'failed to apply');
     _swappinessState = d;
+    _swappinessTouched = false;
     _setVirtCardMsg('swappiness', `Applied — vm.swappiness is now ${d.current}.`, 'ok');
     _swappinessRenderLive(d);
     swappinessUiSync();
