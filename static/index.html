@@ -16523,6 +16523,11 @@ async function _updateISCSIPrereqStatus() {
 
 function openInstallModal() {
   if (!prereqData) return;
+  // Still installing: show that run again rather than offering a second one.
+  if (document.getElementById('btn-start-install').dataset.keepBusy) {
+    document.getElementById('modal-install').classList.remove('hidden');
+    return;
+  }
   const missing = prereqData.packages.filter(p => !p.installed);
   document.getElementById('install-pkg-list').innerHTML = missing.map(p => `
     <div style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:14px;">
@@ -16546,8 +16551,15 @@ function closeInstallModal() {
 }
 
 function startInstall() {
-  document.getElementById('btn-start-install').disabled = true;
-  document.getElementById('btn-start-install').innerHTML = '<span class="spinner"></span> Installing…';
+  const startBtn = document.getElementById('btn-start-install');
+  const startLabel = startBtn.innerHTML;
+  const startBtnReset = () => {
+    delete startBtn.dataset.keepBusy;
+    startBtn.disabled = false; startBtn.innerHTML = startLabel;
+  };
+  startBtn.disabled = true;
+  startBtn.dataset.keepBusy = '1';
+  startBtn.innerHTML = '<span class="spinner"></span> Installing…';
   document.getElementById('btn-close-install').classList.add('hidden');
   document.getElementById('install-stream').classList.remove('hidden');
   document.getElementById('install-stream').textContent = '';
@@ -16566,6 +16578,7 @@ function startInstall() {
     }
     if (msg.done) {
       removeActiveJob('prereqs-install');
+      startBtnReset();
       document.getElementById('install-actions').classList.add('hidden');
       if (msg.success) {
         document.getElementById('install-done').innerHTML = '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M20 6 9 17l-5-5"/></svg> All packages installed successfully.';
@@ -16590,6 +16603,14 @@ function startInstall() {
   ws.onerror = () => {
     removeActiveJob('prereqs-install');
     box.textContent += '\n[WebSocket error — connection lost]\n';
+    startBtnReset();
+    document.getElementById('btn-close-install').classList.remove('hidden');
+  };
+  // Portal restarted or network cut: the run can no longer report its end.
+  ws.onclose = () => {
+    if (!startBtn.dataset.keepBusy) return;
+    removeActiveJob('prereqs-install');
+    startBtnReset();
     document.getElementById('btn-close-install').classList.remove('hidden');
   };
 }
@@ -40542,6 +40563,49 @@ window.addEventListener('click', function(e) {
   e.stopPropagation();
 }, true);
 
+// The page's own dialogs are written once and shown again for every use, so
+// a button left on "Deleting…" by one use would still say so the next time
+// the dialog opens, for something else. When a dialog closes, each of its
+// buttons still showing a busy label gets back the label it had when the
+// dialog opened, and a button the page starts out enabled is enabled again.
+// Whatever an opener sets still wins: it runs later, on the next opening.
+// A button whose work goes on after the dialog is closed can carry
+// data-keep-busy until that work ends.
+const _dlgButtonStart = new WeakMap(); // button → { html, disabled }
+function _dlgButtonBusy(b) {
+  return !!b.querySelector('.spinner') || /(…|\.\.\.)\s*$/.test(b.textContent || '');
+}
+function _dlgRememberButtons(dlg) {
+  dlg.querySelectorAll('button').forEach(b => {
+    const st = _dlgButtonStart.get(b);
+    if (st && !_dlgButtonBusy(b)) st.html = b.innerHTML;
+  });
+}
+function _dlgResetButtons(dlg) {
+  dlg.querySelectorAll('button').forEach(b => {
+    const st = _dlgButtonStart.get(b);
+    if (!st || b.dataset.keepBusy) return;
+    if (_dlgButtonBusy(b) && b.innerHTML !== st.html) b.innerHTML = st.html;
+    if (b.disabled && !st.disabled) b.disabled = false;
+  });
+}
+function _watchDialogs() {
+  const obs = new MutationObserver(recs => {
+    for (const dlg of new Set(recs.map(r => r.target))) {
+      const wasHidden = /(^|\s)hidden(\s|$)/.test(recs.find(r => r.target === dlg).oldValue || '');
+      const hidden = dlg.classList.contains('hidden');
+      if (hidden && !wasHidden) _dlgResetButtons(dlg);
+      else if (!hidden && wasHidden) _dlgRememberButtons(dlg);
+    }
+  });
+  document.querySelectorAll('.modal-backdrop[id]').forEach(dlg => {
+    dlg.querySelectorAll('button').forEach(b => _dlgButtonStart.set(b, { html: b.innerHTML, disabled: b.disabled }));
+    obs.observe(dlg, { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+  });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _watchDialogs);
+else _watchDialogs();
+
 // Esc closes the dialog on top, whatever "close when clicking outside" is set
 // to, the way a person would: its ×, else its Cancel or Close button — so the
 // dialog's own close logic runs. A dialog with neither (an apply in
@@ -40946,6 +41010,7 @@ function openWipeDiskModal(device) {
   document.getElementById('wipe-disk-device-name').textContent = device;
   document.getElementById('wipe-disk-confirm-input').value = '';
   document.getElementById('wipe-disk-alert').classList.add('hidden');
+  document.getElementById('btn-wipe-disk-confirm').textContent = 'Wipe Disk';
   document.getElementById('btn-wipe-disk-confirm').disabled = true;
   document.getElementById('modal-wipe-disk').classList.remove('hidden');
   setTimeout(() => document.getElementById('wipe-disk-confirm-input').focus(), 50);
@@ -40961,30 +41026,35 @@ function onWipeDiskInput() {
 async function confirmWipeDisk() {
   const alertEl = document.getElementById('wipe-disk-alert');
   const btn     = document.getElementById('btn-wipe-disk-confirm');
+  // The dialog may be closed and reopened for another disk while this one is
+  // being wiped: the answer must not touch the other disk's dialog.
+  const device = _wipeDiskDevice;
+  const fail = msg => {
+    if (_wipeDiskDevice !== device) { showToast('Wiping ' + device + ' failed: ' + msg, 'error'); return; }
+    alertEl.textContent = msg;
+    alertEl.classList.remove('hidden');
+    btn.disabled = false; btn.textContent = 'Wipe Disk';
+  };
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> Wiping…';
   alertEl.classList.add('hidden');
   try {
     const resp = await fetch('/api/disks/wipe', {
       method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ device: _wipeDiskDevice }),
+      body: JSON.stringify({ device }),
     });
     const data = await resp.json();
     if (!resp.ok) {
-      alertEl.textContent = data.error || 'Wipe failed.';
-      alertEl.classList.remove('hidden');
-      btn.disabled = false; btn.textContent = 'Wipe Disk';
+      fail(data.error || 'Wipe failed.');
       return;
     }
-    closeWipeDiskModal();
+    if (_wipeDiskDevice === device) closeWipeDiskModal();
     // Refresh disk list.
     const disksResp = await fetch('/api/disks');
     const disks = await disksResp.json();
     renderDisks(document.getElementById('disks-content'), disks || []);
   } catch {
-    alertEl.textContent = 'Network error.';
-    alertEl.classList.remove('hidden');
-    btn.disabled = false; btn.textContent = 'Wipe Disk';
+    fail('Network error.');
   }
 }
 
@@ -60376,6 +60446,8 @@ async function openNewContainerModal(opts) {
   if (_ctForceChk) _ctForceChk.checked = false;
   document.getElementById('lxd-ct-unprivileged').checked  = true;
   document.getElementById('lxd-ct-nesting').checked       = false;
+  ['lxd-ct-keyctl', 'lxd-ct-fuse'].forEach(id => { const c = document.getElementById(id); if (c) c.checked = c.defaultChecked; });
+  { const pw = document.getElementById('lxd-ct-root-password'); if (pw) pw.value = ''; }
   document.getElementById('lxd-ct-startup-order').value   = '0';
   document.getElementById('lxd-ct-startup-delay').value   = '0';
   document.getElementById('lxd-ct-cpu-shares').value      = '5';
@@ -68115,6 +68187,7 @@ async function openDsEvacuateModal(name) {
   sel.disabled = false;
   if (typeof csRefresh === 'function') csRefresh('dse-target');
   _dseSetButtons('plan');
+  document.getElementById('dse-start').disabled = true; // until the plan is known
   document.getElementById('dse-steps').innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--text-3);padding:18px;">Loading…</td></tr>';
   document.getElementById('modal-ds-evacuate').classList.remove('hidden');
   await _dseLoadPlan();
