@@ -94,7 +94,7 @@ func TestSDNRDAPParse(t *testing.T) {
 }
 
 func TestSDNIPExternal(t *testing.T) {
-	var gotKey string
+	var gotKey, gotVDKey string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/gn/"):
@@ -108,6 +108,11 @@ func TestSDNIPExternal(t *testing.T) {
 			gotKey = r.Header.Get("Key")
 			w.Write([]byte(`{"data":{"abuseConfidenceScore":87,"totalReports":12}}`))
 		case strings.HasPrefix(r.URL.Path, "/vd/"):
+			gotVDKey = r.Header.Get("X-Api-Key")
+			if strings.HasSuffix(r.URL.Path, "146.70.116.130") && gotVDKey == "" {
+				w.Write([]byte(`{"ip":"146.70.116.130","is_tor":false,"is_relay":false}`))
+				return
+			}
 			w.Write([]byte(`{"ip":"185.65.135.230","is_vpn":true,"is_tor":false,"is_relay":false}`))
 		case strings.HasPrefix(r.URL.Path, "/limit/"):
 			w.WriteHeader(429)
@@ -135,8 +140,17 @@ func TestSDNIPExternal(t *testing.T) {
 		t.Fatalf("abuseipdb: %v %v key=%q", v, err, gotKey)
 	}
 	v, err = SDNIPExternal("vpndetection", netip.MustParseAddr("185.65.135.230"), SDNIPIntelKeys{})
-	if err != nil || v["found"] != true || v["is_vpn"] != true {
-		t.Fatalf("vpndetection: %v %v", v, err)
+	if err != nil || v["found"] != true || v["is_vpn"] != true || gotVDKey != "" {
+		t.Fatalf("vpndetection: %v %v key=%q", v, err, gotVDKey)
+	}
+	// without the VPN flag the answer is not cached, so the key saved next is used at once
+	v, err = SDNIPExternal("vpndetection", netip.MustParseAddr("146.70.116.130"), SDNIPIntelKeys{})
+	if err != nil || v["found"] != true || v["is_vpn"] != nil {
+		t.Fatalf("vpndetection without the flag: %v %v", v, err)
+	}
+	v, err = SDNIPExternal("vpndetection", netip.MustParseAddr("146.70.116.130"), SDNIPIntelKeys{VPNDetection: "k2"})
+	if err != nil || gotVDKey != "k2" || v["is_vpn"] != true {
+		t.Fatalf("vpndetection with a key: %v %v key=%q", v, err, gotVDKey)
 	}
 	if _, err = SDNIPExternal("shodan", netip.MustParseAddr("45.138.12.51"), SDNIPIntelKeys{}); err == nil || !strings.Contains(err.Error(), "limit") {
 		t.Fatalf("429: %v", err)
