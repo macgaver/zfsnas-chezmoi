@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"zfsnas/internal/durable"
 
 	"zfsnas/internal/config"
 )
@@ -80,11 +81,7 @@ func saveTagRegistry(reg map[string]string) error {
 		return err
 	}
 	path := tagRegistryPath()
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0640); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return durable.WriteFile(path, data, 0640)
 }
 
 // tagUnsafeChars are characters rejected in tag names because they enable HTML/

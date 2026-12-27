@@ -16677,6 +16677,7 @@ function _renderLiveAlertsTab() {
     const icon  = a.severity === 'danger' ? '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em;color:#ff453a"><circle cx="12" cy="12" r="8" fill="currentColor" stroke="none"/></svg>' : '<svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em;color:#f0b429"><circle cx="12" cy="12" r="8" fill="currentColor" stroke="none"/></svg>';
     let nav = '';
     if (!a.onclick && a.id === 'nic-names-unpinned') a = { ...a, onclick: 'goToNICNames()' };
+    if (!a.onclick && a.id === 'ups-unconfigured') a = { ...a, onclick: 'goToUPSSetup()' };
     if (a.onclick)     nav = ` onclick="${esc(a.onclick)};switchAbTab('events')" style="cursor:pointer;"`;
     else if (a.page)   nav = ` onclick="showPage('${esc(a.page)}');switchAbTab('events')" style="cursor:pointer;"`;
     // Inline hostname chip — only in aggregate mode, matching the
@@ -21556,6 +21557,9 @@ async function updateServiceNavDots() {
     if (nic) _setLiveAlert('nic-names-unpinned', { severity: nic.severity, label: nic.label, message: nic.message || '', onclick: 'goToNICNames()' });
     else _clearLiveAlert('nic-names-unpinned');
     _setSettingsAttention(!!nic);
+    const ups = currentUser && currentUser.role === 'admin' ? srv.find(a => a.id === 'ups-unconfigured') : null;
+    if (ups) _setLiveAlert('ups-unconfigured', { severity: ups.severity, label: ups.label, message: ups.message || '', onclick: 'goToUPSSetup()' });
+    else _clearLiveAlert('ups-unconfigured');
   } catch (_) {}
 }
 
@@ -33438,7 +33442,51 @@ function _upsSaveHideIfNone(hide) {
 // reading, or a configured UPS that is currently erroring. The error case stays
 // visible deliberately — a UPS that was set up and has stopped answering is a
 // fault worth seeing, not an absence worth hiding.
-function _upsDetected(d) { return !!(d && (d.status || d.error)); }
+// One plugged in over USB but not set up yet counts too: the widget is how the
+// admin gets to its setup.
+function _upsDetected(d) { return !!(d && (d.status || d.error || (d.usb_ups && d.usb_ups.length))); }
+
+// Top of the UPS panel while a plugged-in UPS is not set up.
+function _upsFoundBox(list) {
+  if (!list || !list.length || !currentUser || currentUser.role !== 'admin') return '';
+  return `<div id="ups-found-box" style="border:1px solid #f0b429;border-radius:var(--radius-sm);padding:14px;margin-bottom:18px;">
+    <div style="font-weight:600;margin-bottom:4px;">UPS detected: ${esc(list.map(u => u.name).join(', '))}</div>
+    <div style="font-size:13px;color:var(--text-2);margin-bottom:12px;">It is plugged in over USB but not monitored yet. Set it up now?</div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-primary btn-sm" onclick="upsSetupDetected(this)">Set up</button>
+      <button class="btn btn-ghost btn-sm" onclick="upsIgnoreDetected()">Ignore this UPS</button>
+    </div>
+  </div>`;
+}
+
+// The "UPS detected" alert: to the UPS panel, or to Requisites when the UPS
+// feature is not installed yet.
+async function goToUPSSetup() {
+  let installed = false;
+  try { installed = !!(await (await fetch('/api/ups/status')).json()).installed; } catch (_) {}
+  if (installed) openUPSPanel();
+  else showPage('prereqs');
+}
+
+async function upsSetupDetected(btn) {
+  btn.disabled = true;
+  btn.textContent = 'Setting up…';
+  await redetectUPS();
+  updateServiceNavDots();
+  await loadUPSPanel();
+  setTimeout(loadUPSPanel, 5000); // the UPS driver needs a few seconds for its first reading
+}
+
+async function upsIgnoreDetected() {
+  try {
+    const r = await fetch('/api/ups/ignore-usb', { method: 'POST' });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'request failed');
+    showToast('UPS ignored. "Re-Detect UPS" in Requisites still sets it up.', 'success');
+  } catch (e) { showToast('Error: ' + e.message, 'error'); return; }
+  closeUPSPanel();
+  pollUPSTopbar();
+  updateServiceNavDots();
+}
 
 // The toggle lives in two menus (the Requisites feature burger and the UPS
 // panel dropdown), so the markup is built once here. The Requisites burger is
@@ -33695,7 +33743,8 @@ function renderUPSPanel(body, s, cfg) {
   }
 
   if (!st) {
-    body.innerHTML = `<div style="color:var(--text-3);text-align:center;padding:32px;">${s.error ? 'UPS error: ' + esc(s.error) : 'UPS not configured or not responding.'}</div>
+    const found = _upsFoundBox(s.usb_ups);
+    body.innerHTML = `${found || `<div style="color:var(--text-3);text-align:center;padding:32px;">${s.error ? 'UPS error: ' + esc(s.error) : 'UPS not configured or not responding.'}</div>`}
     ${_upsShutdownForm(cfg.enabled, policy, trigType, pct, mins, cfg)}`;
     initCustomSelect('ups-mode-select'); csRefresh('ups-mode-select');
     return;

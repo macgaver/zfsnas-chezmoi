@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"zfsnas/internal/durable"
 
 	"zfsnas/internal/geoip"
 )
@@ -90,11 +91,7 @@ func SDNGeoProviderSave(p SDNGeoProvider) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return durable.WriteFile(path, b, 0600)
 }
 
 // sdnGeoFiles returns the database paths in use in geoDir and the source

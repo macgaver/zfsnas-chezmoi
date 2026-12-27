@@ -27,6 +27,7 @@ import (
 	"sort"
 	"sync"
 	"time"
+	"zfsnas/internal/durable"
 
 	"zfsnas/internal/totp"
 	"zfsnas/internal/webaccess"
@@ -68,7 +69,7 @@ func WebProxyAuthKey(configDir string) (string, error) {
 	if err := os.MkdirAll(webproxy.Dir(configDir), 0700); err != nil {
 		return "", err
 	}
-	if err := writeFileAtomic(p, []byte(k), 0600); err != nil {
+	if err := durable.WriteFile(p, []byte(k), 0600); err != nil {
 		return "", err
 	}
 	wpAuthKey = k

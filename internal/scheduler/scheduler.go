@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+	"zfsnas/internal/durable"
 )
 
 // Policy describes a recurring snapshot schedule for one dataset.
@@ -126,7 +127,7 @@ func SavePolicies(policies []Policy) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(schedulesPath(), data, 0640)
+	return durable.WriteFile(schedulesPath(), data, 0640)
 }
 
 // IsDue returns true when policy p should fire at time now (checked per minute).

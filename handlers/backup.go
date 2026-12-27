@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"zfsnas/internal/durable"
 
 	"github.com/gorilla/mux"
 
@@ -855,10 +856,7 @@ func writeConfigFiles(dir string, files map[string][]byte, withCerts bool) error
 			if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
 				return err
 			}
-			if err := os.WriteFile(dst+".import-tmp", data, mode.perm); err != nil {
-				return err
-			}
-			if err := os.Rename(dst+".import-tmp", dst); err != nil {
+			if err := durable.WriteFile(dst, data, mode.perm); err != nil {
 				return err
 			}
 			continue
@@ -877,11 +875,7 @@ func writeConfigFiles(dir string, files map[string][]byte, withCerts bool) error
 		if err := os.MkdirAll(filepath.Dir(dst), 0750); err != nil {
 			return err
 		}
-		tmp := dst + ".import-tmp"
-		if err := os.WriteFile(tmp, data, 0600); err != nil {
-			return err
-		}
-		if err := os.Rename(tmp, dst); err != nil {
+		if err := durable.WriteFile(dst, data, 0600); err != nil {
 			return err
 		}
 	}

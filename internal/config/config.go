@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"zfsnas/internal/durable"
 	"zfsnas/internal/secret"
 )
 
@@ -230,6 +232,9 @@ type UPSConfig struct {
 	// HideIfNone hides the top-bar UPS widget while no UPS is detected.
 	// Kept on the server (not the browser) so it follows the server.
 	HideIfNone bool `json:"hide_if_none,omitempty"`
+	// IgnoredUSB: "vendor:product" of USB UPSes the admin chose not to set up,
+	// so the "UPS detected" notice stays away for them.
+	IgnoredUSB []string `json:"ignored_usb,omitempty"`
 	// --- Network Server extra fields ---
 	NUTServer *NUTServerConfig `json:"nut_server,omitempty"`
 	// --- Network Client fields ---
@@ -838,13 +843,8 @@ func saveJSON(filename string, v interface{}) error {
 	if err != nil {
 		return err
 	}
-	// Write atomically: write to a temp file then rename.
-	// os.Rename is a POSIX atomic operation, so readers always see a complete file.
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0640); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	// Atomic (readers always see a complete file) and on disk before it counts.
+	return durable.WriteFile(path, data, 0640)
 }
 
 // DockerDetectVMsOn reports the effective Docker-detection setting for VMs.
@@ -865,13 +865,23 @@ func LoadAppConfig() (*AppConfig, error) {
 	// distinguish a fresh install (apply all defaults) from an existing config
 	// that has WeeklyScrub explicitly set to false.
 	fresh := false
-	if _, err := os.Stat(filepath.Join(configDir, "config.json")); os.IsNotExist(err) {
+	cfgPath := filepath.Join(configDir, "config.json")
+	data, err := os.ReadFile(cfgPath)
+	if os.IsNotExist(err) {
+		fresh = true
+	} else if err == nil && len(bytes.Trim(data, "\x00 \t\r\n")) == 0 {
+		// Emptied by a power cut (versions before 6.12.27 could leave that).
+		// There is nothing left to read, and a portal that does not start
+		// cannot be repaired from the browser: go on with the defaults.
+		log.Printf("[config] %s is empty, probably after a power cut: starting with default settings", cfgPath)
 		fresh = true
 	}
 
 	cfg := &AppConfig{Port: 8443}
+	if !fresh {
 	if err := loadJSON("config.json", cfg); err != nil {
 		return nil, err
+	}
 	}
 	if cfg.Port == 0 {
 		cfg.Port = 8443

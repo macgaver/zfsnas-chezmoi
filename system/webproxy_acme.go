@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"zfsnas/internal/durable"
 
 	"zfsnas/internal/acme"
 	"zfsnas/internal/secret"
@@ -67,7 +68,7 @@ func WebProxySaveCred(configDir, ref string, creds map[string]string) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		return err
 	}
-	return writeFileAtomic(p, []byte(enc), 0600)
+	return durable.WriteFile(p, []byte(enc), 0600)
 }
 
 // WebProxyLoadCred reads them back.
@@ -122,9 +123,12 @@ func wpAccountKey(configDir, directory string) (crypto.Signer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return k, writeFileAtomic(p, []byte(enc), 0600)
+	return k, durable.WriteFile(p, []byte(enc), 0600)
 }
 
+// writeFileAtomic is for statistics rewritten all the time: never half
+// written, but the last one can be lost in a power cut. Settings, keys and
+// certificates go through durable.WriteFile.
 func writeFileAtomic(p string, b []byte, mode os.FileMode) error {
 	tmp := p + ".tmp"
 	if err := os.WriteFile(tmp, b, mode); err != nil {
@@ -256,7 +260,7 @@ func saveCertState(configDir, name string, st CertState) {
 	m[name] = st
 	b, _ := json.MarshalIndent(m, "", "  ")
 	_ = os.MkdirAll(webproxy.Dir(configDir), 0700)
-	_ = writeFileAtomic(wpACMEStatePath(configDir), b, 0600)
+	_ = durable.WriteFile(wpACMEStatePath(configDir), b, 0600)
 }
 
 // certRenewDue: renew once a third of the lifetime is left (30 days of a
@@ -427,10 +431,10 @@ func WebProxyIssue(ctx context.Context, configDir string, need CertNeed, logFn f
 		if err := os.MkdirAll(cdir, 0700); err != nil {
 			return err
 		}
-		if err := writeFileAtomic(filepath.Join(cdir, need.Name+".key"), iss.KeyPEM, 0600); err != nil {
+		if err := durable.WriteFile(filepath.Join(cdir, need.Name+".key"), iss.KeyPEM, 0600); err != nil {
 			return err
 		}
-		if err := writeFileAtomic(filepath.Join(cdir, need.Name+".crt"), iss.CertPEM, 0600); err != nil {
+		if err := durable.WriteFile(filepath.Join(cdir, need.Name+".crt"), iss.CertPEM, 0600); err != nil {
 			return err
 		}
 		st.NotAfter, st.IssuedAt = iss.NotAfter, time.Now()

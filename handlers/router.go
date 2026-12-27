@@ -928,6 +928,8 @@ func NewRouter(staticFS fs.FS, readFile func(string) ([]byte, error), appCfg *co
 		RequireAuth(RequireAdmin(http.HandlerFunc(HandleUPSService)))).Methods("POST")
 	r.Handle("/api/ups/detect",
 		RequireAuth(RequireAdmin(http.HandlerFunc(HandleDetectUPS(appCfg))))).Methods("POST")
+	r.Handle("/api/ups/ignore-usb",
+		RequireAuth(RequireAdmin(http.HandlerFunc(HandleIgnoreUSBUPS(appCfg))))).Methods("POST")
 	r.Handle("/api/ups/nominal-power",
 		RequireAuth(RequireAdmin(http.HandlerFunc(HandleSetNominalPower(appCfg))))).Methods("PUT")
 	r.Handle("/api/ups/hide-if-none",

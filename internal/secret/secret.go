@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"zfsnas/internal/durable"
 )
 
 const encPrefix = "enc:"
@@ -27,7 +28,7 @@ func LoadOrCreateKey(keyPath string) ([]byte, error) {
 	if _, err := io.ReadFull(rand.Reader, key); err != nil {
 		return nil, fmt.Errorf("generate secret key: %w", err)
 	}
-	if err := os.WriteFile(keyPath, key, 0600); err != nil {
+	if err := durable.WriteFile(keyPath, key, 0600); err != nil {
 		return nil, fmt.Errorf("save secret key: %w", err)
 	}
 	return key, nil

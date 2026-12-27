@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"zfsnas/internal/durable"
 )
 
 var keysDir string
@@ -75,7 +76,7 @@ func Exists(id string) bool {
 
 func writeKeyFile(id string, raw []byte) error {
 	path := KeyFilePath(id)
-	if err := os.WriteFile(path, raw, 0600); err != nil {
+	if err := durable.WriteFile(path, raw, 0600); err != nil {
 		return fmt.Errorf("keystore: write key file: %w", err)
 	}
 	return nil

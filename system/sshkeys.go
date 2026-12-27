@@ -8,6 +8,7 @@
 package system
 
 import (
+	"zfsnas/internal/durable"
 	"context"
 	"crypto/hmac"
 	"crypto/sha1"
@@ -738,10 +739,10 @@ func RestoreSSHIdentity(files map[string][]byte, replaceKey bool) (string, error
 				os.Rename(key, bak)              //nolint:errcheck
 				os.Rename(key+".pub", bak+".pub") //nolint:errcheck
 			}
-			if err := os.WriteFile(key, priv, 0600); err != nil {
+			if err := durable.WriteFile(key, priv, 0600); err != nil {
 				return "", err
 			}
-			if err := os.WriteFile(key+".pub", pub, 0644); err != nil {
+			if err := durable.WriteFile(key+".pub", pub, 0644); err != nil {
 				return "", err
 			}
 			notes = append(notes, "SSH key restored")
@@ -768,7 +769,7 @@ func RestoreSSHIdentity(files map[string][]byte, replaceKey bool) (string, error
 				merged += "\n"
 			}
 			merged += strings.Join(add, "\n") + "\n"
-			if err := os.WriteFile(known, []byte(merged), 0600); err != nil {
+			if err := durable.WriteFile(known, []byte(merged), 0600); err != nil {
 				return "", err
 			}
 			notes = append(notes, fmt.Sprintf("%d pinned host key(s) added", len(add)))

@@ -29,6 +29,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"zfsnas/internal/durable"
 
 	"zfsnas/internal/geoip"
 )
@@ -546,11 +547,7 @@ func SDNIPIntelKeysSave(k SDNIPIntelKeys) error {
 		return err
 	}
 	b, _ := json.MarshalIndent(k, "", "  ")
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return durable.WriteFile(path, b, 0600)
 }
 
 var sdnExtURL = map[string]string{

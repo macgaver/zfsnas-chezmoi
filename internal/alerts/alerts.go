@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"zfsnas/internal/durable"
 	"zfsnas/internal/sdn"
 	"zfsnas/internal/secret"
 )
@@ -534,7 +535,7 @@ func Save(cfg *AlertConfig) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0640)
+	return durable.WriteFile(path, data, 0640)
 }
 
 // ── Failed login counter ──────────────────────────────────────────────────────

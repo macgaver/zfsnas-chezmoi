@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"zfsnas/internal/audit"
 	"zfsnas/internal/capacityrrd"
 	"zfsnas/internal/config"
@@ -30,7 +31,7 @@ func HandleGetUPSStatus(appCfg *config.AppConfig) http.HandlerFunc {
 				})
 				return
 			}
-			w.send(map[string]interface{}{"installed": false})
+			w.send(map[string]interface{}{"installed": false, "usb_ups": unconfiguredUSBUPS(appCfg)})
 			return
 		}
 		mode := appCfg.UPS.Mode
@@ -40,7 +41,7 @@ func HandleGetUPSStatus(appCfg *config.AppConfig) http.HandlerFunc {
 		noDevice := appCfg.UPS.UPSName == "" && (mode == "standalone" || mode == "network_server")
 		noRemote := mode == "network_client" && (appCfg.UPS.NUTClient == nil || appCfg.UPS.NUTClient.Host == "")
 		if !appCfg.UPS.Enabled || noDevice || noRemote {
-			w.send(map[string]interface{}{"installed": true, "enabled": false})
+			w.send(map[string]interface{}{"installed": true, "enabled": false, "usb_ups": unconfiguredUSBUPS(appCfg)})
 			return
 		}
 		var status *system.UPSStatus
@@ -110,6 +111,7 @@ func HandleUpdateUPSConfig(appCfg *config.AppConfig) http.HandlerFunc {
 		cfg.NominalPowerW = appCfg.UPS.NominalPowerW
 		cfg.CostCentsPerKWh = appCfg.UPS.CostCentsPerKWh
 		cfg.HideIfNone = appCfg.UPS.HideIfNone
+		cfg.IgnoredUSB = appCfg.UPS.IgnoredUSB
 		if cfg.UPSName == "" {
 			cfg.UPSName = appCfg.UPS.UPSName
 		}
@@ -242,7 +244,53 @@ func HandleDetectUPS(appCfg *config.AppConfig) http.HandlerFunc {
 			appCfg.UPS.Enabled = true
 		}
 		_ = config.SaveAppConfig(appCfg)
+		invalidateLiveAlerts()
 		jsonOK(w, map[string]interface{}{"detected": detected})
+	}
+}
+
+// unconfiguredUSBUPS lists the UPSes plugged in over USB while none is set up
+// here. Empty when this server uses a UPS already, its own or a remote one.
+func unconfiguredUSBUPS(appCfg *config.AppConfig) []system.USBUPS {
+	if appCfg.UPS.UPSName != "" || appCfg.UPS.Mode == "network_client" {
+		return nil
+	}
+	return system.DetectUSBUPS(appCfg.UPS.IgnoredUSB)
+}
+
+// upsDetectedLiveAlert: a UPS was plugged in but is not monitored yet.
+func upsDetectedLiveAlert(appCfg *config.AppConfig, hostname string) []LiveAlert {
+	found := unconfiguredUSBUPS(appCfg)
+	if len(found) == 0 {
+		return nil
+	}
+	return []LiveAlert{{
+		ID: "ups-unconfigured", Severity: "warn",
+		Label:   "UPS detected",
+		Message: found[0].Name + " is plugged in but not set up. Click to set it up",
+		Page:    "prereqs", System: hostname,
+	}}
+}
+
+// HandleIgnoreUSBUPS stops the "UPS detected" notice for the UPSes now
+// plugged in.
+// POST /api/ups/ignore-usb
+func HandleIgnoreUSBUPS(appCfg *config.AppConfig) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var names []string
+		for _, u := range unconfiguredUSBUPS(appCfg) {
+			appCfg.UPS.IgnoredUSB = append(appCfg.UPS.IgnoredUSB, u.ID)
+			names = append(names, u.Name)
+		}
+		if err := config.SaveAppConfig(appCfg); err != nil {
+			jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		invalidateLiveAlerts()
+		sess := MustSession(r)
+		audit.Log(audit.Entry{User: sess.Username, Role: sess.Role, Action: audit.ActionUpdateSettings,
+			Result: audit.ResultOK, Target: "ups_ignore_usb", Details: strings.Join(names, ", ")})
+		jsonOK(w, map[string]bool{"ok": true})
 	}
 }
 

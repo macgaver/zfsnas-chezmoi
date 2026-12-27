@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"zfsnas/internal/durable"
 )
 
 const (
@@ -44,12 +45,7 @@ func saveApplianceSysFile(name, body string) {
 		fmt.Printf("[appliance] cannot keep %s for the next boot: %v\n", name, err)
 		return
 	}
-	tmp := filepath.Join(applianceSysDir, name+".tmp")
-	if err := os.WriteFile(tmp, []byte(body), 0o640); err != nil {
-		fmt.Printf("[appliance] cannot keep %s for the next boot: %v\n", name, err)
-		return
-	}
-	if err := os.Rename(tmp, filepath.Join(applianceSysDir, name)); err != nil {
+	if err := durable.WriteFile(filepath.Join(applianceSysDir, name), []byte(body), 0o640); err != nil {
 		fmt.Printf("[appliance] cannot keep %s for the next boot: %v\n", name, err)
 	}
 }

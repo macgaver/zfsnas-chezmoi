@@ -28,6 +28,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"zfsnas/internal/durable"
 
 	"zfsnas/internal/config"
 )
@@ -114,7 +115,7 @@ func WriteExtCredFile(configDir string, es *config.ExternalStorage) error {
 	if es.Domain != "" {
 		content += "domain=" + es.Domain + "\n"
 	}
-	return os.WriteFile(filepath.Join(dir, es.ID+".cred"), []byte(content), 0600)
+	return durable.WriteFile(filepath.Join(dir, es.ID+".cred"), []byte(content), 0600)
 }
 
 // WriteExtSSHKey stores a pasted private key (0600).
@@ -126,7 +127,7 @@ func WriteExtSSHKey(configDir, id, key string) error {
 	if !strings.HasSuffix(key, "\n") {
 		key += "\n" // OpenSSH refuses keys without a trailing newline
 	}
-	return os.WriteFile(filepath.Join(dir, id+".key"), []byte(key), 0600)
+	return durable.WriteFile(filepath.Join(dir, id+".key"), []byte(key), 0600)
 }
 
 // RemoveExtSecrets deletes any credential material for a storage id.

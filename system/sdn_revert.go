@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+	"zfsnas/internal/durable"
 
 	"zfsnas/internal/sdn"
 )
@@ -37,7 +38,7 @@ func writePending(st sdn.Store, p SDNPending) error {
 	if err := os.MkdirAll(filepath.Dir(pendingPath(st)), 0700); err != nil {
 		return err
 	}
-	return os.WriteFile(pendingPath(st), b, 0600)
+	return durable.WriteFile(pendingPath(st), b, 0600)
 }
 
 // SDNPendingRevert returns the change waiting for confirmation, if any.

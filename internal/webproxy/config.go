@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"zfsnas/internal/durable"
 )
 
 // Config is config/webproxy.json. Only the portal writes it.
@@ -544,11 +545,7 @@ func Save(configDir string, c *Config) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		return err
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, b, 0600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	return durable.WriteFile(p, b, 0600)
 }
 
 // Path is the config file location.

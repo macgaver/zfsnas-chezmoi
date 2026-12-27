@@ -30,6 +30,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"zfsnas/internal/durable"
 
 	"zfsnas/internal/geoip"
 	"zfsnas/internal/webaccess"
@@ -563,7 +564,7 @@ func saveWebProxyBans(configDir string, m map[string]webaccess.Ban) {
 	}
 	b, _ := json.MarshalIndent(m, "", " ")
 	_ = os.MkdirAll(webproxy.Dir(configDir), 0700)
-	_ = writeFileAtomic(wpBansPath(configDir), b, 0600)
+	_ = durable.WriteFile(wpBansPath(configDir), b, 0600)
 }
 
 // WebProxyBanRules are the automatic-blocking rules of the settings.

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"zfsnas/internal/durable"
 )
 
 // Paths are vars so tests can point them into a temp dir.
@@ -226,7 +227,7 @@ func syncAuthFiles(srcDir, storeDir string) error {
 		}
 		destPath := filepath.Join(destDir, name)
 		mode := fi.Mode().Perm()
-		if err := os.WriteFile(destPath, b, mode); err != nil {
+		if err := durable.WriteFile(destPath, b, mode); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}

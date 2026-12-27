@@ -35,6 +35,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"zfsnas/internal/durable"
 
 	"zfsnas/internal/webproxy"
 )
@@ -98,11 +99,7 @@ func saveWebProxyState(configDir string, s WebProxyState) error {
 	if err := os.MkdirAll(webproxy.Dir(configDir), 0700); err != nil {
 		return err
 	}
-	tmp := webProxyStatePath(configDir) + ".tmp"
-	if err := os.WriteFile(tmp, b, 0600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, webProxyStatePath(configDir))
+	return durable.WriteFile(webProxyStatePath(configDir), b, 0600)
 }
 
 // ── Instance facts ────────────────────────────────────────────────────────

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"zfsnas/internal/durable"
 )
 
 const (
@@ -131,7 +132,7 @@ func SaveSMBShares(configDir string, shares []SMBShare) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(smbSharesPath(configDir), data, 0640); err != nil {
+	if err := durable.WriteFile(smbSharesPath(configDir), data, 0640); err != nil {
 		return err
 	}
 	return applySMBConf(shares)

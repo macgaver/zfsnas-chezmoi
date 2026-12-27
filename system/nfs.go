@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"zfsnas/internal/durable"
 )
 
 const (
@@ -107,7 +108,7 @@ func SaveNFSShares(configDir string, shares []NFSShare) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(nfsSharesPath(configDir), data, 0640); err != nil {
+	if err := durable.WriteFile(nfsSharesPath(configDir), data, 0640); err != nil {
 		return err
 	}
 	return applyExports(shares)
