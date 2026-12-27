@@ -102,7 +102,7 @@ func schedulesPath() string {
 func LoadPolicies() ([]Policy, error) {
 	mu.RLock()
 	defer mu.RUnlock()
-	data, err := os.ReadFile(schedulesPath())
+	data, err := durable.LoadJSON(schedulesPath(), true)
 	if os.IsNotExist(err) {
 		return []Policy{}, nil
 	}
@@ -127,7 +127,7 @@ func SavePolicies(policies []Policy) error {
 	if err != nil {
 		return err
 	}
-	return durable.WriteFile(schedulesPath(), data, 0640)
+	return durable.SaveJSON(schedulesPath(), data, 0640)
 }
 
 // IsDue returns true when policy p should fire at time now (checked per minute).

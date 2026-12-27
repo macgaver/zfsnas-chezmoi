@@ -14,7 +14,7 @@ import (
 )
 
 // WriteFile replaces path with data. Like os.WriteFile it follows a symlink
-// and keeps the owner of an existing file (the portal's one-shot commands run
+// and keeps the owner of an existing file; a new one gets the folder's (the portal's one-shot commands run
 // as root on files a non-root portal must still read).
 func WriteFile(path string, data []byte, perm os.FileMode) error {
 	if p, err := filepath.EvalSymlinks(path); err == nil {
@@ -35,7 +35,11 @@ func WriteFile(path string, data []byte, perm os.FileMode) error {
 	}
 	_, err = f.Write(data)
 	if err == nil {
-		if fi, serr := os.Stat(path); serr == nil && os.Geteuid() == 0 {
+		fi, serr := os.Stat(path)
+		if serr != nil {
+			fi, serr = os.Stat(dir)
+		}
+		if serr == nil && os.Geteuid() == 0 {
 			if st, ok := fi.Sys().(*syscall.Stat_t); ok {
 				err = f.Chown(int(st.Uid), int(st.Gid))
 			}

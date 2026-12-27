@@ -721,6 +721,9 @@ func main() {
 		}
 	}()
 
+	// Still serving after 10 seconds: these settings work, keep a copy.
+	time.AfterFunc(10*time.Second, config.KeepWorkingCopies)
+
 	<-stop
 	log.Println("Shutting down…")
 	system.WebProxyIngestFlush() // access-report summaries + read position, together

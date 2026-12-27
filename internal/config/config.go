@@ -822,10 +822,7 @@ func Dir() string {
 }
 
 func loadJSON(filename string, v interface{}) error {
-	mu.RLock()
-	defer mu.RUnlock()
-	path := filepath.Join(configDir, filename)
-	data, err := os.ReadFile(path)
+	data, err := readSettings(filename)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -833,6 +830,23 @@ func loadJSON(filename string, v interface{}) error {
 		return err
 	}
 	return json.Unmarshal(data, v)
+}
+
+// readSettings reads a settings file, or its recovery copy when it is
+// missing, empty or damaged.
+func readSettings(filename string) ([]byte, error) {
+	mu.RLock()
+	defer mu.RUnlock()
+	return durable.LoadJSON(filepath.Join(configDir, filename), filename != "users.json" && filename != "api_keys.json")
+}
+
+// KeepWorkingCopies is called once the portal runs: the settings it started
+// with are good, keep them as the previous working copy.
+func KeepWorkingCopies() {
+	mu.Lock()
+	defer mu.Unlock()
+	durable.KeepStartCopies(configDir, "config.json", "users.json", "api_keys.json", "encryption_keys.json",
+		"services.json", "shares.json", "nfs-shares.json", "snapshot-schedules.json", "alerts.json")
 }
 
 func saveJSON(filename string, v interface{}) error {
@@ -843,8 +857,8 @@ func saveJSON(filename string, v interface{}) error {
 	if err != nil {
 		return err
 	}
-	// Atomic (readers always see a complete file) and on disk before it counts.
-	return durable.WriteFile(path, data, 0640)
+	// Atomic, on disk before it counts, and with a recovery copy.
+	return durable.SaveJSON(path, data, 0640)
 }
 
 // DockerDetectVMsOn reports the effective Docker-detection setting for VMs.
@@ -866,11 +880,12 @@ func LoadAppConfig() (*AppConfig, error) {
 	// that has WeeklyScrub explicitly set to false.
 	fresh := false
 	cfgPath := filepath.Join(configDir, "config.json")
-	data, err := os.ReadFile(cfgPath)
+	data, err := readSettings("config.json")
 	if os.IsNotExist(err) {
 		fresh = true
 	} else if err == nil && len(bytes.Trim(data, "\x00 \t\r\n")) == 0 {
-		// Emptied by a power cut (versions before 6.12.27 could leave that).
+		// Emptied by a power cut (versions before 6.12.27 could leave that)
+		// and no recovery copy.
 		// There is nothing left to read, and a portal that does not start
 		// cannot be repaired from the browser: go on with the defaults.
 		log.Printf("[config] %s is empty, probably after a power cut: starting with default settings", cfgPath)
@@ -879,9 +894,9 @@ func LoadAppConfig() (*AppConfig, error) {
 
 	cfg := &AppConfig{Port: 8443}
 	if !fresh {
-	if err := loadJSON("config.json", cfg); err != nil {
-		return nil, err
-	}
+		if err := loadJSON("config.json", cfg); err != nil {
+			return nil, err
+		}
 	}
 	if cfg.Port == 0 {
 		cfg.Port = 8443

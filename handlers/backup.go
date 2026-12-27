@@ -159,7 +159,7 @@ func collectConfigFiles(dir string, opts backup.ExportOptions) (map[string][]byt
 		}
 		name := fi.Name()
 		switch {
-		case !fi.Mode().IsRegular(), backupSkipNames[name], strings.HasSuffix(name, ".tmp"):
+		case !fi.Mode().IsRegular(), backupSkipNames[name], strings.HasSuffix(name, ".tmp"), durable.IsCopy(name):
 			return nil
 		case name == "audit.log" && !opts.IncludeAudit:
 			return nil
@@ -974,14 +974,15 @@ func restoreSnapshot(dir, snap string) error {
 		if fi.IsDir() {
 			return os.MkdirAll(target, 0750)
 		}
-		if !fi.Mode().IsRegular() || (filepath.Dir(rel) == "." && backupSkipNames[fi.Name()]) {
+		if !fi.Mode().IsRegular() || durable.IsCopy(fi.Name()) ||
+			(filepath.Dir(rel) == "." && backupSkipNames[fi.Name()]) {
 			return nil
 		}
 		b, err := os.ReadFile(p)
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(target, b, fi.Mode().Perm())
+		return durable.WriteFile(target, b, fi.Mode().Perm())
 	})
 	if err != nil {
 		return err
@@ -996,7 +997,7 @@ func restoreSnapshot(dir, snap string) error {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(snap, n)); os.IsNotExist(err) {
-			if err := os.Remove(filepath.Join(dir, n)); err != nil {
+			if err := durable.RemoveJSON(filepath.Join(dir, n)); err != nil {
 				return err
 			}
 		}

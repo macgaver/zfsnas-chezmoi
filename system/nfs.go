@@ -85,7 +85,7 @@ func nfsSharesPath(configDir string) string {
 
 // ListNFSShares returns all configured NFS shares from the JSON store.
 func ListNFSShares(configDir string) ([]NFSShare, error) {
-	data, err := os.ReadFile(nfsSharesPath(configDir))
+	data, err := durable.LoadJSON(nfsSharesPath(configDir), true)
 	if os.IsNotExist(err) {
 		return []NFSShare{}, nil
 	}
@@ -108,7 +108,7 @@ func SaveNFSShares(configDir string, shares []NFSShare) error {
 	if err != nil {
 		return err
 	}
-	if err := durable.WriteFile(nfsSharesPath(configDir), data, 0640); err != nil {
+	if err := durable.SaveJSON(nfsSharesPath(configDir), data, 0640); err != nil {
 		return err
 	}
 	return applyExports(shares)

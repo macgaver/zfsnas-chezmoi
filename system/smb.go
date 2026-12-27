@@ -109,7 +109,7 @@ func smbSharesPath(configDir string) string {
 
 // ListSMBShares returns all configured SMB shares from the JSON store.
 func ListSMBShares(configDir string) ([]SMBShare, error) {
-	data, err := os.ReadFile(smbSharesPath(configDir))
+	data, err := durable.LoadJSON(smbSharesPath(configDir), true)
 	if os.IsNotExist(err) {
 		return []SMBShare{}, nil
 	}
@@ -132,7 +132,7 @@ func SaveSMBShares(configDir string, shares []SMBShare) error {
 	if err != nil {
 		return err
 	}
-	if err := durable.WriteFile(smbSharesPath(configDir), data, 0640); err != nil {
+	if err := durable.SaveJSON(smbSharesPath(configDir), data, 0640); err != nil {
 		return err
 	}
 	return applySMBConf(shares)

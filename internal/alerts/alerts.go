@@ -440,7 +440,7 @@ func Load() (*AlertConfig, error) {
 	path := filepath.Join(configDir, "alerts.json")
 
 	mu.RLock()
-	data, err := os.ReadFile(path)
+	data, err := durable.LoadJSON(path, true)
 	mu.RUnlock()
 
 	if os.IsNotExist(err) {
@@ -535,7 +535,7 @@ func Save(cfg *AlertConfig) error {
 	if err != nil {
 		return err
 	}
-	return durable.WriteFile(path, data, 0640)
+	return durable.SaveJSON(path, data, 0640)
 }
 
 // ── Failed login counter ──────────────────────────────────────────────────────
