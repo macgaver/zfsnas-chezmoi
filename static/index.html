@@ -55780,6 +55780,9 @@ function _renderEditExistingDiskRows() {
   });
 }
 
+// Shown under a VM's USB Passthrough list (create and edit dialogs).
+const _usbPassthroughNote = '<div style="color:var(--text-3);font-size:12px;padding:2px 0;">From the next server restart, ZNAS no longer loads its own driver for these devices, so the VM gets them untouched. For a Bluetooth adapter, restart the server once after adding it. Storage, keyboards and mice are not affected.</div>';
+
 function _lxdEditRenderUSBList() {
   const c = document.getElementById('lxd-edit-usb-list');
   if (!c) return;
@@ -55791,7 +55794,7 @@ function _lxdEditRenderUSBList() {
       <span style="font-family:monospace;font-size:12px;flex-shrink:0;">${esc(u.vendor_id)}:${esc(u.product_id)}</span>
       <span style="flex:1;color:var(--text-2);font-size:12px;">${esc(u.desc||'')}</span>
       <button type="button" class="btn btn-ghost btn-sm" style="padding:3px 7px;" onclick="_lxdEditUSBs.splice(${i},1);_lxdEditRenderUSBList()"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
-    </div>`).join('');
+    </div>`).join('') + _usbPassthroughNote;
 }
 
 function _pciOptSel(arr, arrName, idx, field, lxdKey, tip) {
@@ -59644,7 +59647,7 @@ function _renderVMUSBList() {
       <span style="font-family:monospace;font-size:12px;flex-shrink:0;">${esc(u.vendor_id)}:${esc(u.product_id)}</span>
       <span style="flex:1;color:var(--text-2);font-size:12px;">${esc(u.desc)}</span>
       <button type="button" class="btn btn-ghost btn-sm" style="padding:3px 7px;" onclick="_lxdVMUSBs.splice(${i},1);_renderVMUSBList()"><svg class="znas-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
-    </div>`).join('');
+    </div>`).join('') + (_lxdVMUSBs.length ? _usbPassthroughNote : '');
 }
 
 async function openPCIPicker() {

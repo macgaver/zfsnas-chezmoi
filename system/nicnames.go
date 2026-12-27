@@ -325,7 +325,17 @@ func UnpinNICNames(macs []string) (int, error) {
 // it is a bind mount) and refreshes the boot image so the initramfs names
 // the cards the same way.
 func writeNICPins(pins []NICPin) error {
-	if err := writeNICPinsFile(renderNICPins(pins)); err != nil {
+	usb, err := readUSBBlocks()
+	if err != nil {
+		return err
+	}
+	return writeNICRules(pins, usb)
+}
+
+// writeNICRules writes the whole file: the pins, then the USB devices
+// reserved for VMs (usb_passthrough.go).
+func writeNICRules(pins []NICPin, usb []string) error {
+	if err := writeNICPinsFile(renderNICPins(pins) + renderUSBBlocks(usb)); err != nil {
 		return err
 	}
 	refreshBootImage()

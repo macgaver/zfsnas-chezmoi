@@ -609,6 +609,9 @@ func HandleLXDSetConfig(w http.ResponseWriter, r *http.Request) {
 	// instance→disks mapping so topology + Virtual Disks associations are
 	// immediately accurate (v6.7.7).
 	invalidateInstanceDisks()
+	if req.LXDInstanceConfig.ManageUSBDevices {
+		go system.SyncUSBPassthroughDriversLogged()
+	}
 	jsonOK(w, map[string]string{"ok": "updated"})
 }
 
@@ -644,6 +647,7 @@ func handleLXDDelete(appCfg *config.AppConfig, w http.ResponseWriter, r *http.Re
 		audit.Log(audit.Entry{User: sess.Username, Role: sess.Role, Action: audit.ActionDeleteSchedule, Target: name, Result: audit.ResultOK,
 			Details: "removed with the instance: " + strings.Join(removed, " + ") + " schedule(s)"})
 	}
+	go system.SyncUSBPassthroughDriversLogged()
 	jsonOK(w, map[string]string{"ok": "deleted"})
 }
 
@@ -850,6 +854,9 @@ func HandleCreateVM(w http.ResponseWriter, r *http.Request) {
 		} else {
 			job.Status = "done"
 			audit.Log(audit.Entry{User: sess.Username, Role: sess.Role, Action: audit.ActionLXDCreateVM, Target: req.Name, Result: audit.ResultOK})
+			if len(req.USBDevices) > 0 {
+				go system.SyncUSBPassthroughDriversLogged()
+			}
 		}
 		job.mu.Unlock()
 	}()
