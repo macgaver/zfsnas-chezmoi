@@ -4,7 +4,8 @@ package sdn
 // rules can use as a source or destination, like a host group.
 //
 //   - Firewall lists: the reputation lists downloaded daily with the
-//     location database (Spamhaus DROP, FireHOL level 1, Tor exit nodes).
+//     location database (Spamhaus DROP, FireHOL level 1, NetAPI attackers,
+//     Tor exit nodes).
 //   - IDS lists: the address lists inside the active IDS rules (ET Open
 //     CINS, DShield, Compromised hosts, Feodo, Tor…), as far as the IDS
 //     has them enabled.
@@ -46,6 +47,8 @@ var AutoGroupCatalog = []AutoGroupDef{
 		About: "Address blocks hijacked or leased by spammers and cyber-criminals. No legitimate traffic comes from them."},
 	{ID: "fw-firehol-level1", Name: "FireHOL level 1", Source: "firewall", Use: "from", RepList: "firehol-level1",
 		About: "Several lists merged: attacks, malware, botnet control servers and hijacked blocks seen in the last days."},
+	{ID: "fw-netapi-attackers", Name: "NetAPI attackers", Source: "firewall", Use: "from", RepList: "netapi-attackers",
+		About: "Addresses that attacked NetAPI's honeypot sensors in the last 48 hours: brute force, exploit attempts, login guessing."},
 	{ID: "fw-tor-exit", Name: "Tor exit nodes", Source: "firewall", Use: "from", RepList: "tor-exit",
 		About: "Exit points of the Tor network: the real sender is hidden behind them."},
 	{ID: "wp-blocked", Name: "Web Proxy: blocked addresses", Source: "webproxy", Use: "from",
